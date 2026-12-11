@@ -28,7 +28,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $line = $Command -join ' '
 $here = (Get-Location).ProviderPath
-$prelude = 'if [ -f ~/ctf-venv/bin/activate ]; then . ~/ctf-venv/bin/activate; fi; export PATH="$PATH:$(gem env user_gemhome 2>/dev/null)/bin"'
+$prelude = 'if [ -f ~/ctf-venv/bin/activate ]; then . ~/ctf-venv/bin/activate; fi; export PATH="$PATH:$(gem env user_gemhome </dev/null 2>/dev/null)/bin"'
 
 if ($Vm) {
     if (-not $SshHost) { throw 'set -SshHost user@host (or CTF_KALI_SSH) for the Kali VM' }
@@ -49,5 +49,10 @@ if ($known -notmatch ('(?m)^\s*' + [regex]::Escape($Distro) + '\s*$')) {
     throw ('WSL distribution "' + $Distro + '" not found; installed: ' + (($known -split '\s+' | Where-Object { $_ }) -join ', ') + '. Use -Distro or -Vm.')
 }
 # --cd takes the Windows path; WSL maps it to /mnt/<drive>/...
-& wsl -d $Distro --cd $here -- bash -lc ($prelude + '; ' + $line)
+# Pass the script base64-encoded through WSLENV: `wsl -- ...` re-expands $VARS in the
+# default shell and Windows PowerShell 5.1 strips embedded double quotes, so neither
+# may touch the command text. --exec skips the extra shell; stdin stays interactive.
+$env:CTF_KALI_CMD = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($prelude + "`n" + $line))
+$env:WSLENV = (@($env:WSLENV, 'CTF_KALI_CMD') | Where-Object { $_ }) -join ':'
+& wsl -d $Distro --cd $here --exec bash -l -c 'source <(base64 -d <<<$CTF_KALI_CMD)'
 exit $LASTEXITCODE
