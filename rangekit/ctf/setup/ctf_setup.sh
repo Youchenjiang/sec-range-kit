@@ -30,7 +30,7 @@ FAILED=()
 
 usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
     --only) shift; ONLY="base,${1:?--only needs a list}" ;;
@@ -43,15 +43,15 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-wants() { case ",$ONLY," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
+wants() { local area="$1"; case ",$ONLY," in *",$area,"*) return 0 ;; *) return 1 ;; esac; }
 say() { printf '\n=== %s ===\n' "$*"; }
 run() {
-  if [ "$DRY_RUN" = 1 ]; then printf '[dry-run] %s\n' "$*"; return 0; fi
+  if [[ "$DRY_RUN" = 1 ]]; then printf '[dry-run] %s\n' "$*"; return 0; fi
   "$@"
 }
 
 SUDO=""
-if [ "$(id -u)" != 0 ]; then SUDO="sudo"; fi
+if [[ "$(id -u)" != 0 ]]; then SUDO="sudo"; fi
 
 if ! command -v apt-get >/dev/null 2>&1; then
   echo "apt-get not found: this script supports Ubuntu, Debian and Kali (VM or WSL2)." >&2
@@ -60,7 +60,7 @@ fi
 
 IS_WSL=0
 # /proc/version also says "microsoft" inside Docker Desktop containers; these two do not.
-if [ -n "${WSL_DISTRO_NAME:-}" ] || [ -e /proc/sys/fs/binfmt_misc/WSLInterop ]; then IS_WSL=1; fi
+if [[ -n "${WSL_DISTRO_NAME:-}" ]] || [[ -e /proc/sys/fs/binfmt_misc/WSLInterop ]]; then IS_WSL=1; fi
 
 # "env" keeps DEBIAN_FRONTEND a variable when $SUDO is empty (running as root)
 apt_get_install() { $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$@" >/dev/null; }
@@ -73,14 +73,14 @@ apt_install() {
   local pkg todo=()
   for pkg in "$@"; do
     if dpkg -s "$pkg" >/dev/null 2>&1; then continue; fi
-    if [ "$DRY_RUN" = 1 ]; then todo+=("$pkg"); continue; fi
+    if [[ "$DRY_RUN" = 1 ]]; then todo+=("$pkg"); continue; fi
     if ! apt-cache show "$pkg" >/dev/null 2>&1; then
       echo "  skip: apt package '$pkg' is not available here"; FAILED+=("apt:$pkg"); continue
     fi
     todo+=("$pkg")
   done
-  [ "${#todo[@]}" -eq 0 ] && return 0
-  if [ "$DRY_RUN" = 1 ]; then printf '[dry-run] apt-get install -y %s\n' "${todo[*]}"; return 0; fi
+  [[ "${#todo[@]}" -eq 0 ]] && return 0
+  if [[ "$DRY_RUN" = 1 ]]; then printf '[dry-run] apt-get install -y %s\n' "${todo[*]}"; return 0; fi
   echo "  apt-get install ${todo[*]}"
   apt_get_install "${todo[@]}" && return 0
   echo "  batch failed; retrying one by one"
@@ -90,7 +90,7 @@ apt_install() {
 }
 
 pip_install() {
-  if [ "$DRY_RUN" = 1 ]; then printf '[dry-run] %s/bin/pip install %s\n' "$CTF_VENV" "$*"; return 0; fi
+  if [[ "$DRY_RUN" = 1 ]]; then printf '[dry-run] %s/bin/pip install %s\n' "$CTF_VENV" "$*"; return 0; fi
   local pkg
   for pkg in "$@"; do
     if ! "$CTF_VENV/bin/pip" install -q "$pkg"; then echo "  FAILED: pip install $pkg"; FAILED+=("pip:$pkg"); fi
@@ -100,36 +100,38 @@ pip_install() {
 gem_install() {
   local gem
   for gem in "$@"; do
-    if [ "$DRY_RUN" = 1 ]; then printf '[dry-run] gem install --user-install %s\n' "$gem"; continue; fi
+    if [[ "$DRY_RUN" = 1 ]]; then printf '[dry-run] gem install --user-install %s\n' "$gem"; continue; fi
     if gem list -i "^${gem}$" >/dev/null 2>&1; then continue; fi
     if ! gem install --user-install --no-document "$gem" >/dev/null; then echo "  FAILED: gem install $gem"; FAILED+=("gem:$gem"); fi
   done
 }
 
 git_tool() { # git_tool <name> <url>: shallow clone or fast-forward under $CTF_TOOLS
-  local dest="$CTF_TOOLS/$1"
-  if [ -d "$dest/.git" ]; then run git -C "$dest" pull -q --ff-only || FAILED+=("git:$1"); return; fi
-  run git clone -q --depth 1 "$2" "$dest" || FAILED+=("git:$1")
+  local name="$1" url="$2"
+  local dest="$CTF_TOOLS/$name"
+  if [[ -d "$dest/.git" ]]; then run git -C "$dest" pull -q --ff-only || FAILED+=("git:$name"); return; fi
+  run git clone -q --depth 1 "$url" "$dest" || FAILED+=("git:$name")
 }
 
 # build_tool <name> <url> <binary>: clone, build with CMake, link the binary into ~/.local/bin
 build_tool() {
-  local dest="$CTF_TOOLS/$1" bin
-  if [ -x "$HOME/.local/bin/$3" ]; then return 0; fi
-  git_tool "$1" "$2"
-  if [ "$DRY_RUN" = 1 ]; then printf '[dry-run] cmake build %s -> ~/.local/bin/%s
-' "$1" "$3"; return 0; fi
+  local name="$1" url="$2" bin_name="$3" bin
+  local dest="$CTF_TOOLS/$name"
+  if [[ -x "$HOME/.local/bin/$bin_name" ]]; then return 0; fi
+  git_tool "$name" "$url"
+  if [[ "$DRY_RUN" = 1 ]]; then printf '[dry-run] cmake build %s -> ~/.local/bin/%s
+' "$name" "$bin_name"; return 0; fi
   if cmake -S "$dest" -B "$dest/build" -DCMAKE_BUILD_TYPE=Release >/dev/null &&
      cmake --build "$dest/build" -j"$(nproc)" >/dev/null; then
-    bin=$(find "$dest/build" -type f -name "$3" -perm -u+x | head -n 1)
-    if [ -n "$bin" ]; then mkdir -p "$HOME/.local/bin" && ln -sf "$bin" "$HOME/.local/bin/$3" && return 0; fi
+    bin=$(find "$dest/build" -type f -name "$bin_name" -perm -u+x | head -n 1)
+    if [[ -n "$bin" ]]; then mkdir -p "$HOME/.local/bin" && ln -sf "$bin" "$HOME/.local/bin/$bin_name" && return 0; fi
   fi
-  echo "  FAILED: build $1"; FAILED+=("build:$1")
+  echo "  FAILED: build $name"; FAILED+=("build:$name")
 }
 
 say "environment"
 echo "distribution : $(. /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-unknown}")"
-echo "WSL          : $([ "$IS_WSL" = 1 ] && echo yes || echo no)"
+echo "WSL          : $([[ "$IS_WSL" = 1 ]] && echo yes || echo no)"
 echo "categories   : $ONLY"
 echo "virtualenv   : $CTF_VENV"
 echo "tools dir    : $CTF_TOOLS"
@@ -142,7 +144,7 @@ if wants base; then
     cmake jq unzip p7zip-full file xxd netcat-openbsd socat tmux \
     libgmp-dev libmpfr-dev libmpc-dev libssl-dev libffi-dev
   run mkdir -p "$CTF_TOOLS"
-  if [ ! -x "$CTF_VENV/bin/python" ]; then run python3 -m venv "$CTF_VENV"; fi
+  if [[ ! -x "$CTF_VENV/bin/python" ]]; then run python3 -m venv "$CTF_VENV"; fi
   run "$CTF_VENV/bin/pip" install -q --upgrade pip wheel || FAILED+=("pip:upgrade")
   pip_install requests ipython
 fi
@@ -155,7 +157,7 @@ if wants reverse; then
   # PyInstaller exe -> .pyc (pyinstxtractor) -> source (pycdc handles Python 3.9+, uncompyle6 does not)
   git_tool pyinstxtractor https://github.com/extremecoders-re/pyinstxtractor
   build_tool pycdc https://github.com/zrax/pycdc pycdc
-  if [ "$WITH_HEAVY" = 1 ]; then pip_install angr qiling; fi
+  if [[ "$WITH_HEAVY" = 1 ]]; then pip_install angr qiling; fi
 fi
 
 if wants pwn; then
@@ -164,7 +166,7 @@ if wants pwn; then
   pip_install pwntools ropgadget
   # ropper's filebytes dependency fails to build on some new Pythons (Kali 2026);
   # fall back to the distribution package before reporting it
-  if [ "$DRY_RUN" = 1 ]; then pip_install ropper
+  if [[ "$DRY_RUN" = 1 ]]; then pip_install ropper
   elif ! "$CTF_VENV/bin/pip" install -q ropper >/dev/null 2>&1; then
     echo "  pip ropper failed; trying the distribution package"
     apt_install ropper
@@ -172,7 +174,7 @@ if wants pwn; then
   gem_install one_gadget seccomp-tools
   # identify a remote libc from leaked offsets offline (run its ./get once to fill the database)
   git_tool libc-database https://github.com/niklasb/libc-database
-  if [ "$WITH_PWNDBG" = 1 ]; then
+  if [[ "$WITH_PWNDBG" = 1 ]]; then
     git_tool pwndbg https://github.com/pwndbg/pwndbg
     echo "  pwndbg checked out in $CTF_TOOLS/pwndbg: run its ./setup.sh once to finish"
   fi
@@ -184,10 +186,10 @@ if wants crypto; then
   pip_install pycryptodome gmpy2 sympy z3-solver ecdsa py_ecc hashpumpy
   git_tool RsaCtfTool https://github.com/RsaCtfTool/RsaCtfTool
   # pip_install takes one package per argument, so a requirements file is installed directly
-  if [ "$DRY_RUN" = 1 ] || [ -f "$CTF_TOOLS/RsaCtfTool/requirements.txt" ]; then
+  if [[ "$DRY_RUN" = 1 ]] || [[ -f "$CTF_TOOLS/RsaCtfTool/requirements.txt" ]]; then
     run "$CTF_VENV/bin/pip" install -q -r "$CTF_TOOLS/RsaCtfTool/requirements.txt" || FAILED+=("pip:RsaCtfTool-requirements")
   fi
-  if [ "$WITH_HEAVY" = 1 ]; then
+  if [[ "$WITH_HEAVY" = 1 ]]; then
     apt_install libfplll-dev sagemath
     pip_install fpylll
     git_tool crypto-attacks https://github.com/jvdsn/crypto-attacks
@@ -199,14 +201,14 @@ if wants web; then
   apt_install sqlmap ffuf gobuster nmap whatweb
   pip_install requests httpx beautifulsoup4 flask-unsign pyjwt git-dumper
   git_tool jwt_tool https://github.com/ticarpi/jwt_tool
-  if [ "$DRY_RUN" = 1 ] || [ -f "$CTF_TOOLS/jwt_tool/requirements.txt" ]; then
+  if [[ "$DRY_RUN" = 1 ]] || [[ -f "$CTF_TOOLS/jwt_tool/requirements.txt" ]]; then
     run "$CTF_VENV/bin/pip" install -q -r "$CTF_TOOLS/jwt_tool/requirements.txt" || FAILED+=("pip:jwt_tool-requirements")
   fi
-  if [ "$WITH_WORDLISTS" = 1 ]; then
+  if [[ "$WITH_WORDLISTS" = 1 ]]; then
     apt_install seclists
-    if [ ! -d /usr/share/seclists ]; then git_tool SecLists https://github.com/danielmiessler/SecLists; fi
+    if [[ ! -d /usr/share/seclists ]]; then git_tool SecLists https://github.com/danielmiessler/SecLists; fi
   fi
-  if [ "$WITH_HEAVY" = 1 ]; then git_tool PayloadsAllTheThings https://github.com/swisskyrepo/PayloadsAllTheThings; fi
+  if [[ "$WITH_HEAVY" = 1 ]]; then git_tool PayloadsAllTheThings https://github.com/swisskyrepo/PayloadsAllTheThings; fi
 fi
 
 if wants forensic; then
@@ -216,7 +218,7 @@ if wants forensic; then
   pip_install volatility3 oletools matplotlib
   gem_install zsteg
   # stegseek cracks steghide passwords; distributions without the package get the release .deb
-  if [ "$DRY_RUN" = 1 ] || apt-cache show stegseek >/dev/null 2>&1; then apt_install stegseek
+  if [[ "$DRY_RUN" = 1 ]] || apt-cache show stegseek >/dev/null 2>&1; then apt_install stegseek
   elif ! command -v stegseek >/dev/null 2>&1; then
     deb="$(mktemp -d)/stegseek.deb"
     if curl -fsSL --proto '=https' -o "$deb" https://github.com/RickdeJager/stegseek/releases/download/v0.6/stegseek_0.6-1.deb &&
@@ -233,17 +235,17 @@ if wants misc; then
 fi
 
 say "done"
-if [ "$DRY_RUN" = 1 ]; then echo "dry run: nothing was changed"; fi
+if [[ "$DRY_RUN" = 1 ]]; then echo "dry run: nothing was changed"; fi
 echo "activate the Python tools : source $CTF_VENV/bin/activate"
 echo "built binaries (pycdc, bkcrack) : ~/.local/bin  (add it to PATH)"
 echo "script tools (pyinstxtractor, jwt_tool, libc-database) : $CTF_TOOLS/<name>"
 echo "Ruby gems are in           : \$(gem env user_gemhome)/bin  (add it to PATH)"
-if [ "$IS_WSL" = 1 ]; then
+if [[ "$IS_WSL" = 1 ]]; then
   echo "WSL2 note: GUI tools (Ghidra, Burp, Wireshark) run better on the Windows host;"
   echo "           see rangekit/ctf/setup/ctf_windows_gui.ps1"
 fi
-if [ "${#FAILED[@]}" -gt 0 ]; then
+if [[ "${#FAILED[@]}" -gt 0 ]]; then
   echo "not installed (${#FAILED[@]}): ${FAILED[*]}"
   exit 3
 fi
-if [ "$DRY_RUN" = 1 ]; then echo "dry run complete"; else echo "everything requested is installed"; fi
+if [[ "$DRY_RUN" = 1 ]]; then echo "dry run complete"; else echo "everything requested is installed"; fi
