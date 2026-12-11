@@ -81,7 +81,7 @@ apt_get_install() { $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y 
 apt_install() {
   local pkg todo=()
   for pkg in "$@"; do
-    if dpkg -s "$pkg" >/dev/null 2>&1; then continue; fi
+    if [[ "$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null)" = "install ok installed" ]]; then continue; fi
     if [[ "$DRY_RUN" = 1 ]]; then todo+=("$pkg"); continue; fi
     if ! apt-cache show "$pkg" >/dev/null 2>&1; then
       echo "  skip: apt package '$pkg' is not available here"; FAILED+=("apt:$pkg"); continue
