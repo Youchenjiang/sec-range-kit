@@ -16,7 +16,7 @@ import sys
 import requests
 import urllib3
 
-FLAG = re.compile(rb"[A-Za-z0-9_]{2,16}\{[^}\s]{1,200}\}")   # TODO tighten to the event's flag format
+FLAG = re.compile(rb"\w{2,16}\{[^}\s]{1,200}\}")   # EDIT: tighten to the event's flag format
 
 
 def new_session() -> requests.Session:
@@ -44,7 +44,7 @@ def show(r: requests.Response) -> requests.Response:
 
 def solve(base: str, s: requests.Session) -> None:
     show(s.get(base + "/"))
-    # TODO e.g. log in, then probe:
+    # EDIT: e.g. log in, then probe:
     # show(s.post(base + "/login", data={"username": "admin", "password": "' OR 1=1-- -"}))
     # show(s.get(base + "/api/user", params={"id": "1 UNION SELECT 1,2,3-- -"}))
 
