@@ -219,7 +219,7 @@ if wants forensic; then
   if [ "$DRY_RUN" = 1 ] || apt-cache show stegseek >/dev/null 2>&1; then apt_install stegseek
   elif ! command -v stegseek >/dev/null 2>&1; then
     deb="$(mktemp -d)/stegseek.deb"
-    if curl -fsSL -o "$deb" https://github.com/RickdeJager/stegseek/releases/download/v0.6/stegseek_0.6-1.deb &&
+    if curl -fsSL --proto '=https' -o "$deb" https://github.com/RickdeJager/stegseek/releases/download/v0.6/stegseek_0.6-1.deb &&
        $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y -q "$deb" >/dev/null; then :
     else echo "  FAILED: stegseek release .deb"; FAILED+=("deb:stegseek"); fi
   fi
