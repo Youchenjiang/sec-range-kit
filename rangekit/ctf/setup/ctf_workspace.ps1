@@ -9,12 +9,14 @@
 #   <Workspace>\new-challenge.ps1           .\new-challenge.ps1 pwn babyrop -> folder + notes.md + template
 #   <Workspace>\kali.ps1                    .\kali.ps1 <command> -> runs it in Kali (WSL2, or -Vm over SSH)
 #   <Workspace>\CLAUDE.md                   layout and tool rules for Claude Code (kit-managed)
+#   <Workspace>\.mcp.json                   Burp MCP for Claude Code (written once, then left alone)
+#   <Workspace>\MCP_SETUP.zh-TW.md          how to connect the IDA Pro and Burp MCP servers
 #   <Workspace>\cheatsheets\                every sheet, including 00-triage.md
 #   <Workspace>\<category>\_cheatsheet.md   the category's sheet plus the matching ctf skill's quick start
 #   <Workspace>\<category>\_*.py            the category's solve template (web, pwn, crypto)
 # Categories: reverse web pwn crypto misc forensic scenario.
-# Rerunning refreshes everything the kit manages; challenge folders and CLAUDE.local.md
-# (put your own notes for Claude Code there) are never overwritten.
+# Rerunning refreshes everything the kit manages; challenge folders, .mcp.json and
+# CLAUDE.local.md (put your own notes for Claude Code there) are never overwritten.
 # ASCII ONLY.
 
 [CmdletBinding()]
@@ -68,9 +70,20 @@ Invoke-Step ('copy ctf-* skills into ' + $skillsDest) {
 $ctf = Join-Path $kit 'rangekit\ctf'
 $sheets = Join-Path $ctf 'cheatsheets'
 Invoke-Step 'copy cheat sheets' { Copy-FolderContent $sheets (Join-Path $Workspace 'cheatsheets') }
-Invoke-Step 'copy START.md, CLAUDE.md, new-challenge.ps1 and kali.ps1' {
-    foreach ($f in @('START.md', 'CLAUDE.md', 'new-challenge.ps1', 'kali.ps1')) {
+Invoke-Step 'copy START.md, CLAUDE.md, MCP_SETUP.zh-TW.md, new-challenge.ps1 and kali.ps1' {
+    foreach ($f in @('START.md', 'CLAUDE.md', 'MCP_SETUP.zh-TW.md', 'new-challenge.ps1', 'kali.ps1')) {
         Copy-Item (Join-Path $ctf ('workspace\' + $f)) $Workspace -Force
+    }
+}
+
+# Project-scoped MCP servers for Claude Code started in the workspace. Burp's server is
+# local and asks before every request; IDA's comes from the ida-pro-mcp Claude plugin
+# (see MCP_SETUP.zh-TW.md). An existing .mcp.json is left alone.
+$mcpJson = Join-Path $Workspace '.mcp.json'
+if (-not (Test-Path $mcpJson)) {
+    Invoke-Step ('write ' + $mcpJson) {
+        $mcp = '{' + "`n" + '  "mcpServers": {' + "`n" + '    "burp": { "type": "http", "url": "http://127.0.0.1:9876/mcp" }' + "`n" + '  }' + "`n" + '}' + "`n"
+        [IO.File]::WriteAllText($mcpJson, $mcp, (New-Object System.Text.UTF8Encoding($false)))
     }
 }
 
