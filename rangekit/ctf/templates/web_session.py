@@ -19,8 +19,16 @@ import urllib3
 FLAG = re.compile(rb"\w{2,16}\{[^}\s]{1,200}\}")   # EDIT: tighten to the event's flag format
 
 
+class TimeoutSession(requests.Session):
+    """A session whose requests give up after 15 seconds unless told otherwise."""
+
+    def request(self, *args, **kwargs):
+        kwargs.setdefault("timeout", 15)
+        return super().request(*args, **kwargs)
+
+
 def new_session() -> requests.Session:
-    s = requests.Session()
+    s = TimeoutSession()
     s.headers["User-Agent"] = "Mozilla/5.0 (ctf)"
     # Certificates are checked unless INSECURE is set; Burp re-signs traffic with its own CA, so BURP implies it.
     s.verify = not (os.environ.get("INSECURE") or os.environ.get("BURP"))
