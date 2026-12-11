@@ -35,8 +35,12 @@ def find_flags(body: bytes) -> list[str]:
     return sorted({m.decode(errors="replace") for m in FLAG.findall(body)})
 
 
+SECRET_PARAM = re.compile(r"((?:token|key|pass\w*|secret|auth\w*|session\w*|sid)=)[^&#]*", re.I)
+
+
 def show(r: requests.Response) -> requests.Response:
-    print(f"{r.request.method} {r.url} -> {r.status_code} ({len(r.content)} bytes)")
+    url = SECRET_PARAM.sub(r"\1***", r.url)   # keep tokens out of logs and recordings
+    print(f"{r.request.method} {url} -> {r.status_code} ({len(r.content)} bytes)")
     for flag in find_flags(r.content):
         print("  FLAG?", flag)
     return r
