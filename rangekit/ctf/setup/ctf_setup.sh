@@ -161,7 +161,7 @@ fi
 if wants reverse; then
   say "reverse"
   apt_install gdb gdb-multiarch ltrace strace binutils upx-ucl radare2 patchelf apktool
-  pip_install capstone unicorn keystone-engine uncompyle6 lief frida-tools
+  pip_install capstone unicorn keystone-engine uncompyle6 lief frida-tools pwntools z3-solver
   apt_install jadx
   # PyInstaller exe -> .pyc (pyinstxtractor) -> source (pycdc handles Python 3.9+, uncompyle6 does not)
   git_tool pyinstxtractor https://github.com/extremecoders-re/pyinstxtractor
@@ -171,8 +171,8 @@ fi
 
 if wants pwn; then
   say "pwn"
-  apt_install gdb gdbserver patchelf qemu-user qemu-user-static binutils-multiarch
-  pip_install pwntools ropgadget
+  apt_install gdb gdbserver patchelf ltrace strace qemu-user qemu-user-static qemu-system-x86 binutils-multiarch
+  pip_install pwntools ropgadget z3-solver
   # ropper's filebytes dependency fails to build on some new Pythons (Kali 2026);
   # fall back to the distribution package before reporting it
   if [[ "$DRY_RUN" = 1 ]]; then pip_install ropper
@@ -224,8 +224,8 @@ fi
 if wants forensic; then
   say "forensic"
   apt_install binwalk foremost libimage-exiftool-perl steghide tshark sleuthkit \
-    pngcheck qpdf poppler-utils sqlite3 imagemagick ffmpeg testdisk pcapfix
-  pip_install volatility3 oletools matplotlib
+    pngcheck qpdf poppler-utils sqlite3 imagemagick ffmpeg testdisk pcapfix john
+  pip_install volatility3 oletools matplotlib pillow numpy
   gem_install zsteg
   # stegseek cracks steghide passwords; distributions without the package get the release .deb
   if [[ "$DRY_RUN" = 1 ]] || apt-cache show stegseek >/dev/null 2>&1; then apt_install stegseek
@@ -239,8 +239,8 @@ fi
 
 if wants misc; then
   say "misc"
-  apt_install qrencode zbar-tools libzbar0 sox
-  pip_install pillow numpy segno dnslib pyzbar
+  apt_install qrencode zbar-tools libzbar0 sox john
+  pip_install pillow numpy segno dnslib pyzbar pwntools z3-solver
   build_tool bkcrack https://github.com/kimci86/bkcrack bkcrack   # ZipCrypto known-plaintext attack
 fi
 
