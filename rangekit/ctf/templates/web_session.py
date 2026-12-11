@@ -3,6 +3,7 @@
 
     python3 web_session.py http://target:8080
     BURP=1 python3 web_session.py http://target:8080      # route through Burp on 127.0.0.1:8080
+    INSECURE=1 python3 web_session.py https://target       # accept a self-signed certificate
 
 Fill in solve(); everything else is plumbing that is easy to get wrong under time pressure.
 """
@@ -15,14 +16,16 @@ import sys
 import requests
 import urllib3
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 FLAG = re.compile(rb"[A-Za-z0-9_]{2,16}\{[^}\s]{1,200}\}")   # TODO tighten to the event's flag format
 
 
 def new_session() -> requests.Session:
     s = requests.Session()
     s.headers["User-Agent"] = "Mozilla/5.0 (ctf)"
-    s.verify = False
+    # Certificates are checked unless INSECURE is set; Burp re-signs traffic with its own CA, so BURP implies it.
+    s.verify = not (os.environ.get("INSECURE") or os.environ.get("BURP"))
+    if not s.verify:
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     if os.environ.get("BURP"):
         s.proxies = {"http": "http://127.0.0.1:8080", "https": "http://127.0.0.1:8080"}
     return s

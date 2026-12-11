@@ -1,6 +1,6 @@
 # Web
 
-Script skeleton: `rangekit/ctf/templates/web_session.py` (`BURP=1` sends it through Burp).
+Script skeleton: `rangekit/ctf/templates/web_session.py` (`BURP=1` sends it through Burp, `INSECURE=1` accepts a self-signed certificate).
 
 ## Recon
 
