@@ -116,7 +116,7 @@ function Get-SkillDigest([string]$Skill) {
     $out.Add('')
     $out.Add('# From the ' + $Skill + ' skill')
     $out.Add('')
-    $out.Add('Extracted from `.claude\skills\' + $Skill + '\SKILL.md` (third-party, licence and source in `sec-range-kit\skills\SOURCES.json`). The full skill and its reference pages are in that folder.')
+    $out.Add('Extracted from `.claude\skills\' + $Skill + '\SKILL.md` (third-party, licence and source in `' + (Join-Path (Join-Path $kit 'skills') 'SOURCES.json') + '`). The full skill and its reference pages are in that folder.')
     $out.Add('')
     $keep = $false
     $inFence = $false
