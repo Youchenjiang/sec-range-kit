@@ -59,6 +59,12 @@ if (Test-Path (Join-Path $kit '.git')) {
     }
 }
 
+# A dry run does not clone, so without a kit there is nothing to read the next steps from.
+if ($DryRun -and -not (Test-Path (Join-Path $kit 'skills'))) {
+    Write-Output '[dry-run] the kit is not there yet; the steps that read from it are listed once it is cloned'
+    exit 0
+}
+
 # Copy a folder's CONTENTS: Copy-Item of a folder onto an existing one nests it
 # (dest\name\name) on every rerun.
 function Copy-FolderContent([string]$From, [string]$To) {
