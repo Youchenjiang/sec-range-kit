@@ -11,7 +11,7 @@ This file is refreshed by ctf_workspace.ps1; put local notes in `CLAUDE.local.md
 - Keep `notes.md` in the challenge folder current (Given / Tried / Found / Next, status, flag) so a teammate can take over.
 - Each category folder has `_cheatsheet.md` (kit sheet plus the matching ctf skill's quick start and when-to-pivot),
   and web / pwn / crypto have a `_*.py` template. All sheets: `cheatsheets\` (start with `00-triage.md`).
-- CTF skills: `.claude\skills\ctf-*`. The full kit: `sec-range-kit\`.
+- CTF skills: `.claude\skills\ctf-*`. The full kit: the path in the last section of `START.md`.
 - `Writeups\<category>_<name>.md` is each challenge's write-up skeleton (`new-challenge.ps1` creates it).
 
 ## Where tools run (follow this; do not install duplicates)
