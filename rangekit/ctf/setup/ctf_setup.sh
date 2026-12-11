@@ -214,8 +214,9 @@ if wants web; then
     run "$CTF_VENV/bin/pip" install -q -r "$CTF_TOOLS/jwt_tool/requirements.txt" || FAILED+=("pip:jwt_tool-requirements")
   fi
   if [[ "$WITH_WORDLISTS" = 1 ]]; then
-    apt_install seclists
-    if [[ ! -d /usr/share/seclists ]]; then git_tool SecLists https://github.com/danielmiessler/SecLists; fi
+    # the apt package when the distribution has it, otherwise the git checkout (a miss on apt is not a failure)
+    if [[ "$DRY_RUN" = 1 ]] || apt-cache show seclists >/dev/null 2>&1; then apt_install seclists
+    elif [[ ! -d /usr/share/seclists ]]; then git_tool SecLists https://github.com/danielmiessler/SecLists; fi
   fi
   if [[ "$WITH_HEAVY" = 1 ]]; then git_tool PayloadsAllTheThings https://github.com/swisskyrepo/PayloadsAllTheThings; fi
 fi
