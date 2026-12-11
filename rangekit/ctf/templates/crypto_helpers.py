@@ -138,20 +138,25 @@ def wiener(e: int, n: int) -> int | None:
     return None
 
 
+def _check(condition: bool) -> None:
+    if not condition:
+        raise AssertionError("crypto_helpers self-test failed")
+
+
 def _self_test() -> None:
     p, q, e = 1000003, 1000033, 65537
     n, m = p * q, 424242
-    assert rsa_decrypt(pow(m, e, n), p, q, e) == m
-    assert rsa_small_e(pow(7, 3)) == 7
-    assert fermat_factor(n) == (p, q)
-    assert rsa_common_modulus(pow(m, 3, n), pow(m, 5, n), 3, 5, n) == m
-    assert crt([2, 3, 2], [3, 5, 7]) == 23
+    _check(rsa_decrypt(pow(m, e, n), p, q, e) == m)
+    _check(rsa_small_e(pow(7, 3)) == 7)
+    _check(fermat_factor(n) == (p, q))
+    _check(rsa_common_modulus(pow(m, 3, n), pow(m, 5, n), 3, 5, n) == m)
+    _check(crt([2, 3, 2], [3, 5, 7]) == 23)
     moduli = [1000003 * 1000033, 1000037 * 1000039, 1000081 * 1000099]
-    assert rsa_hastad([pow(m, 3, mod) for mod in moduli], moduli, 3) == m
+    _check(rsa_hastad([pow(m, 3, mod) for mod in moduli], moduli, 3) == m)
     phi, d = (p - 1) * (q - 1), 13   # small d, coprime to phi
-    assert wiener(invmod(d, phi), n) == d
-    assert xor(xor(b"flag{x}", b"k3y"), b"k3y") == b"flag{x}"
-    assert i2b(b2i(b"CTF")) == b"CTF"
+    _check(wiener(invmod(d, phi), n) == d)
+    _check(xor(xor(b"flag{x}", b"k3y"), b"k3y") == b"flag{x}")
+    _check(i2b(b2i(b"CTF")) == b"CTF")
     print("crypto_helpers self-test OK")
 
 
