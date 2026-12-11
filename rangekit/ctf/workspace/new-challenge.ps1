@@ -48,7 +48,12 @@ if (-not (Test-Path $notes)) {
         '## Next',
         '- '
     )
-    [IO.File]::WriteAllLines($notes, $text, (New-Object System.Text.UTF8Encoding($false)))
+    # CreateNew fails if a teammate created the file a moment ago, so notes already begun are never overwritten
+    try {
+        $fs = New-Object IO.FileStream($notes, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write)
+        $sw = New-Object IO.StreamWriter($fs, (New-Object System.Text.UTF8Encoding($false)))
+        try { foreach ($l in $text) { $sw.WriteLine($l) } } finally { $sw.Dispose() }
+    } catch [IO.IOException] { Write-Host ("notes.md was just created by someone else; left as it is: " + $notes) }
 }
 
 # write-up skeleton, named <category>_<name>.md; the event name is this folder's name
