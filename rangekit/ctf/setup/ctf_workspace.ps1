@@ -7,9 +7,10 @@
 #   <Workspace>\.claude\skills\ctf-*\       the CTF skills, so Claude Code started in <Workspace> loads them
 #   <Workspace>\START.md                    one table: category -> folder, first move, tools, template
 #   <Workspace>\new-challenge.ps1           .\new-challenge.ps1 pwn babyrop -> folder + notes.md + template
+#   <Workspace>\kali.ps1                    .\kali.ps1 <command> -> runs it in Kali (WSL2, or -Vm over SSH)
 #   <Workspace>\CLAUDE.md                   how this folder is laid out, for Claude Code
 #   <Workspace>\cheatsheets\                every sheet, including 00-triage.md
-#   <Workspace>\<category>\_cheatsheet.md   the category's sheet (scenario: triage + forensic)
+#   <Workspace>\<category>\_cheatsheet.md   the category's sheet plus the matching ctf skill's quick start
 #   <Workspace>\<category>\_*.py            the category's solve template (web, pwn, crypto)
 # Categories: reverse web pwn crypto misc forensic scenario.
 # Rerunning refreshes the kit, skills, START.md, the helper, sheets and templates;
@@ -67,9 +68,10 @@ Invoke-Step ('copy ctf-* skills into ' + $skillsDest) {
 $ctf = Join-Path $kit 'rangekit\ctf'
 $sheets = Join-Path $ctf 'cheatsheets'
 Invoke-Step 'copy cheat sheets' { Copy-FolderContent $sheets (Join-Path $Workspace 'cheatsheets') }
-Invoke-Step 'copy START.md and new-challenge.ps1' {
-    Copy-Item (Join-Path $ctf 'workspace\START.md') $Workspace -Force
-    Copy-Item (Join-Path $ctf 'workspace\new-challenge.ps1') $Workspace -Force
+Invoke-Step 'copy START.md, new-challenge.ps1 and kali.ps1' {
+    foreach ($f in @('START.md', 'new-challenge.ps1', 'kali.ps1')) {
+        Copy-Item (Join-Path $ctf ('workspace\' + $f)) $Workspace -Force
+    }
 }
 
 # Sections of a ctf-* SKILL.md worth having next to the challenges: how to start, and when to change course.
