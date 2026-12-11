@@ -101,13 +101,13 @@ if (-not $SkipReleases) {
         $target = Join-Path $Dest $r[2]
         if (Test-Path $target) { Write-Host ('  ok      ' + $r[2] + ' (' + $target + ')'); continue }
         try {
-            $latest = Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $r[0] + '/releases/latest') -Headers @{ 'User-Agent' = 'rangekit-ctf-setup' } -ErrorAction Stop
+            $latest = Invoke-RestMethod -Uri ('https://api.github.com/repos/' + $r[0] + '/releases/latest') -Headers @{ 'User-Agent' = 'rangekit-ctf-setup' } -TimeoutSec 60 -ErrorAction Stop
             $asset = $latest.assets | Where-Object { $_.name -match $r[1] } | Select-Object -First 1
             if (-not $asset) { throw ('no asset matches ' + $r[1] + ' in ' + $latest.tag_name) }
             if ($DryRun) { Write-Host ('  [dry-run] download ' + $asset.browser_download_url + ' -> ' + $target); continue }
             $zip = Join-Path $env:TEMP $asset.name
             Write-Host ('  download ' + $asset.name + ' (' + $latest.tag_name + ')')
-            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -ErrorAction Stop
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
             Expand-Archive -Path $zip -DestinationPath $target -Force -ErrorAction Stop
             Remove-Item $zip -Force -ErrorAction SilentlyContinue
             Write-Host ('  ok      ' + $r[2] + ' -> ' + $target)
