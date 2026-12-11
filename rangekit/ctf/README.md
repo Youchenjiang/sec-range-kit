@@ -1,7 +1,7 @@
 # rangekit.ctf
 
 Jeopardy CTF kit: install the toolchain, then solve with the cheat sheets and templates.
-Categories: Reverse, Web, Pwn, Crypto, Misc, Forensic.
+Categories: Reverse, Web, Pwn, Crypto, Misc, Forensic, plus the OSINT tools that scenario challenges use.
 
 ## Before the event
 

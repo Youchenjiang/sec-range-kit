@@ -10,7 +10,7 @@
 #   bash rangekit/ctf/setup/ctf_setup.sh --with-heavy    # also angr, qiling, fpylll,
 #                                                         # SageMath, PayloadsAllTheThings
 #
-# Categories: base reverse pwn crypto web forensic misc
+# Categories: base reverse pwn crypto web forensic misc osint
 # The tool lists follow the Prerequisites of the ctf-* skills in skills/.
 # Python tools go into one virtualenv ($CTF_VENV, default ~/ctf-venv); Ruby gems
 # and git checkouts go under $CTF_TOOLS (default ~/ctf-tools).
@@ -25,7 +25,7 @@ DRY_RUN=0
 WITH_WORDLISTS=0
 WITH_PWNDBG=0
 WITH_HEAVY=0
-ONLY="base,reverse,pwn,crypto,web,forensic,misc"
+ONLY="base,reverse,pwn,crypto,web,forensic,misc,osint"
 FAILED=()
 
 usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
@@ -39,8 +39,8 @@ while [[ $# -gt 0 ]]; do
       IFS=, read -ra AREAS <<< "$1"
       for area in "${AREAS[@]}"; do
         case "$area" in
-          base|reverse|pwn|crypto|web|forensic|misc) ;;
-          *) echo "unknown category: $area (use reverse, pwn, crypto, web, forensic or misc)" >&2; exit 2 ;;
+          base|reverse|pwn|crypto|web|forensic|misc|osint) ;;
+          *) echo "unknown category: $area (use reverse, pwn, crypto, web, forensic, misc or osint)" >&2; exit 2 ;;
         esac
       done ;;
     --with-wordlists) WITH_WORDLISTS=1 ;;
@@ -242,6 +242,12 @@ if wants misc; then
   apt_install qrencode zbar-tools libzbar0 sox john
   pip_install pillow numpy segno dnslib pyzbar pwntools z3-solver
   build_tool bkcrack https://github.com/kimci86/bkcrack bkcrack   # ZipCrypto known-plaintext attack
+fi
+
+if wants osint; then
+  say "osint"
+  apt_install dnsutils whois
+  pip_install shodan
 fi
 
 say "done"
