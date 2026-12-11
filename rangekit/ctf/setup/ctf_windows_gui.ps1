@@ -105,7 +105,7 @@ if (-not $SkipReleases) {
             $asset = $latest.assets | Where-Object { $_.name -match $r[1] } | Select-Object -First 1
             if (-not $asset) { throw ('no asset matches ' + $r[1] + ' in ' + $latest.tag_name) }
             if ($DryRun) { Write-Host ('  [dry-run] download ' + $asset.browser_download_url + ' -> ' + $target); continue }
-            $zip = Join-Path $env:TEMP $asset.name
+            $zip = Join-Path $env:TEMP ([guid]::NewGuid().ToString("N") + "-" + $asset.name)
             Write-Host ('  download ' + $asset.name + ' (' + $latest.tag_name + ')')
             Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
             # unpack beside the target and rename, so a failed unpack never leaves a folder that the next run takes for an install
