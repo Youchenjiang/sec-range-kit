@@ -38,9 +38,9 @@ Wireshark: Follow TCP/HTTP stream, Statistics > Conversations, File > Export Obj
 
 ```bash
 vol -f mem.raw windows.info
-vol -f mem.raw windows.pslist ; windows.pstree ; windows.cmdline ; windows.netscan
+vol -f mem.raw windows.pslist ; vol -f mem.raw windows.pstree ; vol -f mem.raw windows.cmdline ; vol -f mem.raw windows.netscan
 vol -f mem.raw windows.filescan | grep -i flag ; vol -f mem.raw windows.dumpfiles --virtaddr <addr>
-vol -f mem.raw windows.hashdump ; windows.consoles   # (Linux images: linux.bash, linux.pslist)
+vol -f mem.raw windows.hashdump ; vol -f mem.raw windows.consoles   # (Linux images: linux.bash, linux.pslist)
 ```
 
 ## Disk images and logs
