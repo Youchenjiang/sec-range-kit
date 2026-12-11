@@ -26,8 +26,8 @@ Sec\
 └── sec-range-kit\      the kit itself
 ```
 
-Rerunning refreshes the kit, skills, START.md, the helper, sheets and templates; challenge folders
-and an existing `CLAUDE.md` are never overwritten. `-Branch` picks another branch of the kit;
+Rerunning refreshes the kit, skills, START.md, CLAUDE.md, the helpers, sheets and templates; challenge folders,
+.mcp.json and `CLAUDE.local.md` (put your own notes for Claude Code there) are never overwritten. `-Branch` picks another branch of the kit;
 `-DryRun` previews. Each challenge's `notes.md` uses one format (Given / Tried / Found / Next,
 status, flag) so a teammate or Claude Code can take over.
 
