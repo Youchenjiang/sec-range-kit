@@ -33,7 +33,16 @@ usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dry-run) DRY_RUN=1 ;;
-    --only) shift; ONLY="base,${1:?--only needs a list}" ;;
+    --only)
+      shift
+      ONLY="base,${1:?--only needs a list}"
+      IFS=, read -ra AREAS <<< "$1"
+      for area in "${AREAS[@]}"; do
+        case "$area" in
+          base|reverse|pwn|crypto|web|forensic|misc) ;;
+          *) echo "unknown category: $area (use reverse, pwn, crypto, web, forensic or misc)" >&2; exit 2 ;;
+        esac
+      done ;;
     --with-wordlists) WITH_WORDLISTS=1 ;;
     --with-pwndbg) WITH_PWNDBG=1 ;;
     --with-heavy) WITH_HEAVY=1 ;;
