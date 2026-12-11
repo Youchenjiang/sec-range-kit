@@ -38,8 +38,12 @@ if ($Vm) {
         $rel = $here.Substring($workspace.Length).TrimStart('\').Replace('\', '/')
         $cd = ($Share.TrimEnd('/') + '/' + $rel).TrimEnd('/')
     }
-    $remote = "cd '" + $cd.Replace("'", "'\''") + "' && " + $prelude + '; ' + $line
-    & ssh $SshHost $remote
+    # Windows PowerShell 5.1 strips embedded double quotes from native arguments and ssh joins
+    # its arguments for the remote shell, so send the script base64-encoded: the remote command
+    # then holds no quotes of the user's to lose.
+    $script = "cd '" + $cd.Replace("'", "'\''") + "'`n" + $prelude + "`n" + $line
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($script))
+    & ssh $SshHost ("bash -l -c 'source <(base64 -d <<<" + $b64 + ")'")
     exit $LASTEXITCODE
 }
 
