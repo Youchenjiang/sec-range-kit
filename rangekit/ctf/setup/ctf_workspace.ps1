@@ -34,8 +34,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 function Invoke-Step([string]$Label, [scriptblock]$Body) {
-    if ($DryRun) { Write-Host ('[dry-run] ' + $Label); return }
-    Write-Host $Label
+    if ($DryRun) { Write-Output ('[dry-run] ' + $Label); return }
+    Write-Output $Label
     & $Body
 }
 
