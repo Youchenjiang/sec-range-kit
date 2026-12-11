@@ -108,8 +108,11 @@ if (-not $SkipReleases) {
             $zip = Join-Path $env:TEMP $asset.name
             Write-Host ('  download ' + $asset.name + ' (' + $latest.tag_name + ')')
             Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 600 -ErrorAction Stop
-            Expand-Archive -Path $zip -DestinationPath $target -Force -ErrorAction Stop
-            Remove-Item $zip -Force -ErrorAction SilentlyContinue
+            # unpack beside the target and rename, so a failed unpack never leaves a folder that the next run takes for an install
+            $partial = $target + '.partial'
+            Remove-Item $partial -Recurse -Force -ErrorAction SilentlyContinue
+            try { Expand-Archive -Path $zip -DestinationPath $partial -Force -ErrorAction Stop; Move-Item $partial $target -ErrorAction Stop }
+            finally { Remove-Item $partial -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item $zip -Force -ErrorAction SilentlyContinue }
             Write-Host ('  ok      ' + $r[2] + ' -> ' + $target)
         } catch {
             Write-Host ('  FAILED  ' + $r[0] + ': ' + $_.Exception.Message)
