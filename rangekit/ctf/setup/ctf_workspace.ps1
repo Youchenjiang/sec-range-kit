@@ -53,6 +53,7 @@ if (Test-Path (Join-Path $kit '.git')) {
     }
 } else {
     Invoke-Step ('clone ' + $RepoUrl + ' (' + $Branch + ') into ' + $kit) {
+        New-Item -ItemType Directory -Force -Path (Split-Path $kit -Parent) | Out-Null
         & git clone -q --branch $Branch $RepoUrl $kit
         if ($LASTEXITCODE -ne 0) { throw 'git clone failed' }
     }
