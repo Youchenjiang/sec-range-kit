@@ -7,6 +7,8 @@
 #   <Workspace>\.claude\skills\ctf-*\       the CTF skills, so Claude Code started in <Workspace> loads them
 #   <Workspace>\START.md                    one table: category -> folder, first move, tools, template
 #   <Workspace>\new-challenge.ps1           .\new-challenge.ps1 pwn babyrop -> folder + notes.md + template
+#                                           + Writeups\pwn_babyrop.md (from writeup-template.md)
+#   <Workspace>\Writeups\                   one write-up per challenge (never overwritten)
 #   <Workspace>\kali.ps1                    .\kali.ps1 <command> -> runs it in Kali (WSL2, or -Vm over SSH)
 #   <Workspace>\CLAUDE.md                   layout and tool rules for Claude Code (kit-managed)
 #   <Workspace>\.mcp.json                   Burp MCP for Claude Code (written once, then left alone)
@@ -70,10 +72,11 @@ Invoke-Step ('copy ctf-* skills into ' + $skillsDest) {
 $ctf = Join-Path $kit 'rangekit\ctf'
 $sheets = Join-Path $ctf 'cheatsheets'
 Invoke-Step 'copy cheat sheets' { Copy-FolderContent $sheets (Join-Path $Workspace 'cheatsheets') }
-Invoke-Step 'copy START.md, CLAUDE.md, MCP_SETUP.zh-TW.md, new-challenge.ps1 and kali.ps1' {
-    foreach ($f in @('START.md', 'CLAUDE.md', 'MCP_SETUP.zh-TW.md', 'new-challenge.ps1', 'kali.ps1')) {
+Invoke-Step 'copy START.md, CLAUDE.md, MCP_SETUP.zh-TW.md, writeup-template.md, new-challenge.ps1 and kali.ps1' {
+    foreach ($f in @('START.md', 'CLAUDE.md', 'MCP_SETUP.zh-TW.md', 'writeup-template.md', 'new-challenge.ps1', 'kali.ps1')) {
         Copy-Item (Join-Path $ctf ('workspace\' + $f)) $Workspace -Force
     }
+    New-Item -ItemType Directory -Force -Path (Join-Path $Workspace 'Writeups') | Out-Null
 }
 
 # Project-scoped MCP servers for Claude Code started in the workspace. Burp's server is
