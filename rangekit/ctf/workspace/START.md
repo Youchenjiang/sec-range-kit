@@ -15,7 +15,7 @@ Every category folder starts with `_cheatsheet.md` (and `_*.py` templates where 
 | [scenario](scenario/_cheatsheet.md) | read the story, list the artifacts | as forensic, plus the DFIR parsers in the kit's `rangekit\dfir` | - |
 
 Solved: fill in `Writeups\<category>_<name>.md` (created with the challenge) at once: real commands, the script, evidence, flag.
-Stuck for 20 minutes: write what you tried in `notes.md`, tell the team, switch.
+No new finding for 15 minutes: write what you tried in `notes.md`, tell the team, switch.
 
 ## Where each tool runs (one rule, no duplicates)
 
