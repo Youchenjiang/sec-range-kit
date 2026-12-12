@@ -3,7 +3,6 @@
 
     python3 web_session.py http://target:8080
     BURP=1 python3 web_session.py http://target:8080      # route through Burp on 127.0.0.1:8080
-    BURP=1 BURP_PROXY=HOST:8080 python3 web_session.py ... # Burp elsewhere, e.g. the Windows host from WSL2 NAT
     INSECURE=1 python3 web_session.py https://target       # accept a self-signed certificate
 
 Fill in solve(); everything else is plumbing that is easy to get wrong under time pressure.
@@ -36,7 +35,7 @@ def new_session() -> requests.Session:
     if not s.verify:
         urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
     if os.environ.get("BURP"):
-        s.proxies = {k: "http://" + os.environ.get("BURP_PROXY", "127.0.0.1:8080") for k in ("http", "https")}
+        s.proxies = {"http": "http://127.0.0.1:8080", "https": "http://127.0.0.1:8080"}
     return s
 
 

@@ -1,6 +1,6 @@
 # Web
 
-Script skeleton: `rangekit/ctf/templates/web_session.py` (`BURP=1` sends it through Burp at 127.0.0.1:8080, or at `BURP_PROXY=HOST:PORT` when Burp runs on another machine, such as the Windows host seen from WSL2 with NAT networking; Burp must listen on that interface. `INSECURE=1` accepts a self-signed certificate).
+Script skeleton: `rangekit/ctf/templates/web_session.py` (`BURP=1` sends it through Burp, `INSECURE=1` accepts a self-signed certificate).
 
 ## Recon
 
