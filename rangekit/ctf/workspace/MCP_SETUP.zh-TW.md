@@ -33,6 +33,16 @@
 
 備註：作者在 README 建議改用 Hex-Rays 官方的 IDA MCP（https://github.com/HexRaysSA/ida-mcp），且 GUI 插件日後會淘汰。上面的方式接不起來時再試官方版，或改用 headless（`idalib-mcp`，需 IDA 9 的 idalib）。
 
+### 不開 IDA 視窗：headless（idalib）
+
+IDA 9 附 idalib，可以不開 GUI 直接分析；多個 Claude 工作階段可以各開自己的資料庫。以下是 2026-11 實測過的流程，參數名稱以你安裝的版本為準（用 `claude mcp list` 看工具）：
+
+- 開啟：`idb_open(input_path=<二進位檔副本的完整路徑>, preferred_session_id="<題名>")`；之後**每個工具都要帶** `database="<題名>"`；結束用 `idb_close(database=..., save=True)`。
+- IDA 會把 `.i64` 寫在輸入檔旁邊，所以**開題目資料夾裡的副本**，不要開 `original\` 裡的檔案。
+- `decompile(addr="0x...")` 接受位址或既有的名稱；`start` 不一定存在，先用 `list_funcs` / `lookup_funcs`。`imports` 要帶 `count` 與 `offset`，`xrefs_to(addrs=...)`。
+- 每個資料庫是獨立的 worker 行程，數量有上限（實測 4 個）；用 `rev-<題名>` 這類名稱避免互撞。
+- 除錯工具預設不顯示，GUI 插件另外提供（`http://127.0.0.1:13337/mcp?ext=dbg`）。
+- IDA 是共用資源：多個代理人同時用時，先在 `BOARD.md` 寫明誰能開、最多幾個。
 ## 二、Burp MCP（PortSwigger 官方 mcp-server）
 
 1. 取得擴充套件，二選一：
