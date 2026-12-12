@@ -12,7 +12,7 @@ exiftool x ; binwalk x ; xxd x | head            # metadata, embedded files, mag
 ```
 
 4. Pick the category sheet: [reverse](reverse.md), [pwn](pwn.md), [crypto](crypto.md), [web](web.md), [forensic](forensic.md), [misc](misc.md).
-5. Stuck for 20 minutes? Write what you tried in the challenge notes and hand it over or switch.
+5. No new finding for 15 minutes? Write what you tried in the challenge notes and hand it over or switch.
 
 ## Asking Claude Code
 

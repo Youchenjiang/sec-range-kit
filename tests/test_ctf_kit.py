@@ -61,5 +61,17 @@ class CtfKitTests(unittest.TestCase):
                 self.assertTrue((readme.parent / target).exists(), target)
 
 
+    def test_multi_agent_files_ship_and_stay_free_of_event_data(self) -> None:
+        workspace = CTF / "workspace"
+        names = ["AGENTS.md", "BOARD.md", "HANDOVER.md", "dispatch/README.md",
+                 "dispatch/_TEMPLATE_agent.md", "dispatch/_TEMPLATE_gpt.md"]
+        for name in names:
+            with self.subTest(file=name):
+                text = (workspace / name).read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
+                self.assertNotIn("C:\\Users", text)
+        self.assertIn("MultiAgent", (CTF / "setup" / "ctf_workspace.ps1").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

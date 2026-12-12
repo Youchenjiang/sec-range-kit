@@ -14,6 +14,8 @@ must not need a phone, toolchain, snapshot, roles).
 powershell -NoProfile -ExecutionPolicy Bypass -File rangekit\ctf\setup\ctf_workspace.ps1 -Workspace C:\Users\<you>\Downloads\Sec
 ```
 
+For a team that runs more than one agent, add `-MultiAgent`: it also writes `AGENTS.md` (rules for agents other than Claude Code), `dispatch\` (work-order templates), and blank `BOARD.md` and `HANDOVER.md`. A rerun refreshes `AGENTS.md` and the templates only; `BOARD.md`, `HANDOVER.md` and your orders are never overwritten.
+
 ```text
 Sec\
 ├── START.md            one table: category -> folder, first move, tools, template
