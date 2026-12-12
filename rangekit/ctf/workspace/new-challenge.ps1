@@ -6,7 +6,7 @@
 # Creates <category>\<name>\ next to this script with notes.md (the shared
 # hand-over format), a copy of the category template and
 # Writeups\<category>_<name>.md from writeup-template.md, then opens the folder.
-# An existing challenge folder is reused; its files are never overwritten.
+# original\ is for the untouched download. An existing challenge folder is reused; its files are never overwritten.
 # ASCII ONLY.
 
 [CmdletBinding()]
@@ -24,6 +24,8 @@ $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
 $dir = Join-Path (Join-Path $root $Category) $Name
 New-Item -ItemType Directory -Force -Path $dir | Out-Null
+# the download stays untouched here; work on copies next to it
+New-Item -ItemType Directory -Force -Path (Join-Path $dir 'original') | Out-Null
 
 $notes = Join-Path $dir 'notes.md'
 if (-not (Test-Path $notes)) {
