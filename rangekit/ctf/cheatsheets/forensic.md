@@ -49,3 +49,17 @@ vol -f mem.raw windows.hashdump ; vol -f mem.raw windows.consoles   # (Linux ima
 - E01 / AD1 / ESE databases / auditd: the kit's DFIR parsers in `rangekit/dfir/` (see its README).
 - Windows event logs: `rangekit/vm/collect/evtx_export.ps1` runs EvtxECmd, Hayabusa and Chainsaw on the host VM.
 - Deleted or overwritten data: `strings`, `photorec`, and git objects (`git fsck --lost-found`).
+
+### Event logs and timelines in Kali (tested 2026-11 on a real EVTX; names change between versions)
+
+Skills and older notes use names that no longer exist. Check `--help` if one fails.
+
+- **hayabusa v4**: run it from its own folder so it finds `rules/`. The timeline command is
+  `hayabusa dfir-timeline -d <dir> -o out.csv -w -q -C` (older notes say `csv-timeline`). No output file means no
+  rule matched, not a failure; confirm with `hayabusa eid-metrics -d <dir>`. Also `logon-summary`, `search`, `extract-base64`.
+- **chainsaw**: `chainsaw search <keyword> <dir>`; `chainsaw hunt <dir> -s <sigma-rules> --mapping <mapping.yml>`.
+- **plaso** (apt): the commands are `plaso-log2timeline`, `plaso-psort`, `plaso-pinfo`, `plaso-psteal`, not `log2timeline.py` and friends.
+- **python-evtx** must be a context manager: `with Evtx.Evtx.Evtx(path) as f: f.records()`.
+- **regripper**: the command is `regripper` (`/usr/bin/regripper`), not `rip.pl`.
+- **Eric Zimmerman tools** (MFTECmd, PECmd, RECmd, EvtxECmd...) are Windows .NET programs and are not in Kali. Use the kit's
+  `rangekit/dfir` parsers, plaso, regripper or volatility3 instead, or run the Windows tool on the host.
