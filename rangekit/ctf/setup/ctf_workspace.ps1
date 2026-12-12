@@ -16,11 +16,15 @@
 #   <Workspace>\.mcp.json                   Burp MCP for Claude Code (written once, then left alone)
 #   <Workspace>\MCP_SETUP.zh-TW.md          how to connect the IDA Pro and Burp MCP servers
 #   <Workspace>\cheatsheets\                every sheet, including 00-triage.md
+#   with -MultiAgent, for a team that runs more than one agent:
+#   <Workspace>\AGENTS.md                   rules for agents other than Claude Code (kit-managed)
+#   <Workspace>\dispatch\                   README and work-order templates (the orders you write are never touched)
+#   <Workspace>\BOARD.md, HANDOVER.md       blank templates, written once, then left alone
 #   <Workspace>\<category>\_cheatsheet.md   the category's sheet plus the matching ctf skill's quick start
 #   <Workspace>\<category>\_*.py            the category's solve template (web, pwn, crypto)
 # Categories: reverse web pwn crypto misc forensic scenario.
 # Rerunning refreshes everything the kit manages; challenge folders, .mcp.json and
-# CLAUDE.local.md (put your own notes for Claude Code there) are never overwritten.
+# CLAUDE.local.md (put your own notes for Claude Code there), BOARD.md, HANDOVER.md and your
 # ASCII ONLY.
 
 [CmdletBinding()]
@@ -29,6 +33,7 @@ param(
     [string]$RepoUrl = 'https://github.com/Youchenjiang/sec-range-kit.git',
     [string]$Branch = 'main',
     [string]$Kit,
+    [switch]$MultiAgent,
     [switch]$DryRun
 )
 
@@ -92,6 +97,20 @@ Invoke-Step 'copy START.md, CLAUDE.md, MCP_SETUP.zh-TW.md, writeup-template.md, 
     New-Item -ItemType Directory -Force -Path (Join-Path $Workspace 'Writeups') | Out-Null
 }
 
+# Multi-agent kit: AGENTS.md and the work-order templates are kit-managed; BOARD.md and
+# HANDOVER.md are yours once written, and the orders under dispatch\<agent>\ are never touched.
+if ($MultiAgent) {
+    Invoke-Step 'copy AGENTS.md and the dispatch templates; write BOARD.md and HANDOVER.md if missing' {
+        $ws = Join-Path $ctf 'workspace'
+        Copy-Item (Join-Path $ws 'AGENTS.md') $Workspace -Force
+        $dispatch = Join-Path $Workspace 'dispatch'
+        New-Item -ItemType Directory -Force -Path $dispatch | Out-Null
+        foreach ($f in (Get-ChildItem (Join-Path $ws 'dispatch') -File)) { Copy-Item $f.FullName $dispatch -Force }
+        foreach ($f in @('BOARD.md', 'HANDOVER.md')) {
+            if (-not (Test-Path (Join-Path $Workspace $f))) { Copy-Item (Join-Path $ws $f) $Workspace }
+        }
+    }
+}
 # Project-scoped MCP servers for Claude Code started in the workspace. Burp's server is
 # local and asks before every request; IDA's comes from the ida-pro-mcp Claude plugin
 # (see MCP_SETUP.zh-TW.md). An existing .mcp.json is left alone.
