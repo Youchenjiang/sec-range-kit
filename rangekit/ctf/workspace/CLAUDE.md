@@ -54,3 +54,14 @@ Only when the team runs more than one agent (`AGENTS.md` and `BOARD.md` exist in
   listed in `BOARD.md`. Ask the owner before using it.
 - Every work order you write states the limits and permissions the receiving agent has (for example "no requests
   with credentials", "read only") and says what it must not do. Orders are not edited after hand-out.
+
+## Evidence
+
+- Keep full responses (`curl -si`, error output, status codes), not summaries of them.
+- Copy tokens, URLs and hashes out of the raw file with a script; never retype them.
+- Mark a guess "unverified" and name the cheapest check. For "ruled out", say how it was tested and why that test
+  would have found the answer if it existed (compression, encoding and filtered fields can hide it).
+- Take every time from `Get-Date`; do not estimate. Write notes with single-quoted here-strings, because
+  double quotes let PowerShell eat backticks and `$` text.
+- When a flag appears, check which challenge it belongs to before recording it.
+- Give the user a command once, complete and checked beforehand; do not ask them to rerun things.
