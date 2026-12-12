@@ -32,7 +32,7 @@ if (-not (Test-Path $notes)) {
         ('# ' + $Category + ' / ' + $Name),
         '',
         ('- owner: ' + $env:USERNAME + '    started: ' + $now),
-        '- status: open        (open / stuck / solved)',
+        '- status: open        (open / working / stuck / parked / found / accepted / rejected)',
         '- flag: ',
         '',
         '## Given',
@@ -46,7 +46,10 @@ if (-not (Test-Path $notes)) {
         '- ',
         '',
         '## Next',
-        '- '
+        '- ',
+        '',
+        '## Ideas',
+        '- (other agents and teammates append one dated line here: HH:mm name: idea)'
     )
     # CreateNew fails if a teammate created the file a moment ago, so notes already begun are never overwritten
     try {
