@@ -1,0 +1,9 @@
+#!/bin/bash
+# SageMath 10.10（Docker 映像檔 sagemath/sagemath）。需要 Docker Desktop 已啟動。
+# 用法: tools/sage solve.sage      在目前資料夾執行腳本（會掛載目前資料夾）
+#       tools/sage                 互動式
+#       tools/sage -c "print(factor(2^64+1))"
+# 容器內以 root 執行才能寫入掛載的資料夾；產生的 *.sage.py 會是 root 擁有，可直接 rm -f。
+T=""; [ -t 0 ] && T="-t"
+exec docker run --rm -i $T -u 0:0 -e HOME=/tmp -v "$PWD":/work -w /work \
+  --entrypoint /home/sage/sage/sage sagemath/sagemath:latest "$@"

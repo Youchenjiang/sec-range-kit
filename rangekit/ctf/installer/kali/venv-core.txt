@@ -1,0 +1,22 @@
+# HexStrike 虛擬環境的核心套件（不鎖版本）。只有在 venv-requirements.txt 裝不起來時才會用到。
+flask
+requests
+psutil
+fastmcp
+mcp
+beautifulsoup4
+selenium
+webdriver-manager
+aiohttp
+mitmproxy
+pwntools
+angr
+z3-solver
+pycryptodome
+unicorn
+capstone
+ropper
+ROPGadget
+volatility3
+setuptools<81
+pycparser==2.22
