@@ -25,3 +25,4 @@
 
 ## ✅ Completed Decisions & Lessons Learned
 - Initialized with Youchen two-tier scaffolding system.
+- **2026-12-18 teammate installer (PR 2, branch feat/teammate-installer)**: standalone CTF installer moved to `rangekit/ctf/installer/` (ADR-0003). Event data stays outside the repo and is injected with `build-teammate-kit.ps1 -EventDir`; skills, ctfd.py, write-up template and BOARD.md are copied from the kit at build time (one copy). portfwd dropped on purpose. Core tier verified in a throwaway WSL distro (9/9, idempotent); fresh-PC WSL enable/reboot, Docker, VS Code and the full extras tier are still unverified. Open follow-ups: merge Kali package lists with `ctf_setup.sh`; make kit solve/autopilot platform-neutral; kit Windows workspace still ships ctfd-navigation.md. Pitfalls: Windows `bash` is the WSL relay (use repo-relative paths); PowerShell here-strings with `-replace` need LF handling; `wsl --unregister` only for distros you created.
