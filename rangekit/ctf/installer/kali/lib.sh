@@ -14,9 +14,9 @@ NOK=0; NFAIL=0; NSKIP=0
 step() {   # step <name> <function or command...>
   local name=$1; shift
   # ONLY="a b" runs just those steps (retry one item / testing); SKIP_STEPS="x y" leaves some out
-  if [ -n "${ONLY:-}" ]; then case " $ONLY " in *" $name "*) ;; *) return 0 ;; esac; fi
+  if [[ -n "${ONLY:-}" ]]; then case " $ONLY " in *" $name "*) ;; *) return 0 ;; esac; fi
   case " ${SKIP_STEPS:-} " in *" $name "*) skip_note "$name" "excluded"; return 0 ;; esac
-  if [ -e "$STATE/$name.done" ]; then
+  if [[ -e "$STATE/$name.done" ]]; then
     echo "[SKIP] $name (already done)"; RESULTS+=("[SKIP] $name (already done)"); NSKIP=$((NSKIP+1)); return 0
   fi
   echo "[....] $name"
@@ -61,6 +61,7 @@ apt_install_list() {   # apt_install_list <file> <failed-list-file>
   for p in $want; do
     if apt-cache show "$p" >/dev/null 2>&1; then avail="$avail $p"; else echo "not in repo, skipped: $p"; bad="$bad $p"; fi
   done
+  # shellcheck disable=SC2086
   if ! apt_get install -y --no-install-recommends $avail; then
     echo "batch install failed, retrying one by one"
     local still=""
@@ -86,9 +87,9 @@ for a in assets:
         print(a['browser_download_url']); break
 else:
     sys.exit(1)" 2>/dev/null)
-  if [ -n "$url" ]; then echo "$url"; return 0; fi
-  tag=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest" | sed -n 's#.*/releases/tag/##p')
-  [ -n "$tag" ] || return 1
+  if [[ -n "$url" ]]; then echo "$url"; return 0; fi
+  tag=$(curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest" | sed -n 's#.*/releases/tag/##p')
+  [[ -n "$tag" ]] || return 1
   fetch "https://github.com/$repo/releases/expanded_assets/$tag" | python3 -c "
 import sys, re
 for href in re.findall(r'href=\"(/[^\"]+/releases/download/[^\"]+)\"', sys.stdin.read()):

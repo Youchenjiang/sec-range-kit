@@ -11,15 +11,15 @@ list=$(mktemp)
   ls Writeups/*.md 2>/dev/null
   for c in web pwn reverse crypto forensic misc scenario; do
     for d in $c/*/; do
-      [ -d "$d" ] || continue
+      [[ -d "$d" ]] || continue
       n=$(basename "$d")
-      if [ $# -gt 0 ]; then case " $* " in *" $n "*) ;; *) continue ;; esac; fi
+      if [[ $# -gt 0 ]]; then case " $* " in *" $n "*) ;; *) continue ;; esac; fi
       find "$d" -type f -not -path '*/original/*' -size -2048k
     done
   done
 } | sort -u > "$list"
-if [ $# -gt 0 ]; then for n in "$@"; do ls Writeups/*_"$n".md 2>/dev/null; done > "$list.w"; { cat "$list.w"; grep -v '^Writeups/' "$list"; } | sort -u > "$list.2"; mv "$list.2" "$list"; rm -f "$list.w"; fi
-[ -s "$list" ] || { echo "沒有可打包的內容（先用 ./new.sh 建題）"; rm -f "$list"; exit 1; }
+if [[ $# -gt 0 ]]; then for n in "$@"; do ls Writeups/*_"$n".md 2>/dev/null; done > "$list.w"; { cat "$list.w"; grep -v '^Writeups/' "$list"; } | sort -u > "$list.2"; mv "$list.2" "$list"; rm -f "$list.w"; fi
+[[ -s "$list" ]] || { echo "沒有可打包的內容（先用 ./new.sh 建題）"; rm -f "$list"; exit 1; }
 f="out/${player}-${stamp}.tar.gz"
 tar -czf "$f" -T "$list" && echo "已打包 $(wc -l < "$list") 個檔案 → $PWD/$f"
 echo "Windows 檔案總管路徑: \\\\wsl.localhost\\${WSL_DISTRO_NAME:-kali-linux}$(printf '%s' "$PWD/$f" | tr '/' '\\')"

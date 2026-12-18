@@ -18,4 +18,5 @@ case "${1:-start}" in
     echo "server did not come up, see $LOG" >&2; exit 1 ;;
   stop)   pkill -f "import hexstrike_server as h" && echo stopped >&2 || echo "not running" >&2 ;;
   status) up && echo "running on :$PORT" || { echo "not running"; exit 1; } ;;
+  *) echo "usage: $0 start|stop|status" >&2; exit 1 ;;
 esac

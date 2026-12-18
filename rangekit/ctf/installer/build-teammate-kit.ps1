@@ -31,11 +31,11 @@ $stamp = [DateTimeOffset]::new(2026, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Fail($m) { Write-Host ('BUILD FAILED: ' + $m) -ForegroundColor Red; exit 1 }
-function Say($m) { Write-Host $m }
+function Show-Msg($m) { Write-Host $m }
 
 # ---- event folder: must live outside the repo -------------------------------------------
 $extra = @($ForbiddenText)
-$event = @{}
+$evFiles = @{}
 if ($EventDir) {
     if (-not (Test-Path -LiteralPath $EventDir -PathType Container)) { Fail "EventDir not found: $EventDir" }
     $ev = (Resolve-Path -LiteralPath $EventDir).Path
@@ -44,11 +44,11 @@ if ($EventDir) {
     }
     foreach ($n in 'EVENT-INFO.md', 'TEAM-RULES.md', 'manual.zh-TW.md') {
         $p = Join-Path $ev $n
-        if (Test-Path -LiteralPath $p) { $event[$n] = $p }
+        if (Test-Path -LiteralPath $p) { $evFiles[$n] = $p }
     }
     $fb = Join-Path $ev 'forbidden.txt'
     if (Test-Path -LiteralPath $fb) { $extra += @(Get-Content -LiteralPath $fb -Encoding UTF8 | Where-Object { $_.Trim() }) }
-    Say ('event files: ' + ($(if ($event.Count) { ($event.Keys | Sort-Object) -join ', ' } else { '(none)' })))
+    Show-Msg ('event files: ' + ($(if ($evFiles.Count) { ($evFiles.Keys | Sort-Object) -join ', ' } else { '(none)' })))
 }
 
 # ---- staging ---------------------------------------------------------------------------
@@ -107,8 +107,8 @@ $m = [regex]::Replace($m, '(?s)## CTFd Platform Navigation \(No Browser\).*?(?=\
 [IO.File]::WriteAllText($mp, $m, $utf8)
 
 # 4. event files (or the generic templates already in the workspace)
-foreach ($n in 'EVENT-INFO.md', 'TEAM-RULES.md') { if ($event.ContainsKey($n)) { Normalize-Copy $event[$n] (Join-Path $ws "docs\$n") } }
-$manualSrc = if ($event.ContainsKey('manual.zh-TW.md')) { $event['manual.zh-TW.md'] } else { Join-Path $here 'docs\manual.zh-TW.md' }
+foreach ($n in 'EVENT-INFO.md', 'TEAM-RULES.md') { if ($evFiles.ContainsKey($n)) { Normalize-Copy $evFiles[$n] (Join-Path $ws "docs\$n") } }
+$manualSrc = if ($evFiles.ContainsKey('manual.zh-TW.md')) { $evFiles['manual.zh-TW.md'] } else { Join-Path $here 'docs\manual.zh-TW.md' }
 Normalize-Copy $manualSrc (Join-Path $kit 'manual.zh-TW.md')
 
 # 5. NOTICE: third-party content and what the build changed
@@ -162,11 +162,11 @@ foreach ($base in $kit, $ws) {
     }
 }
 if ($hits.Count) {
-    $hits | Sort-Object -Unique | ForEach-Object { Say ('  SCAN HIT  ' + $_) }
+    $hits | Sort-Object -Unique | ForEach-Object { Show-Msg ('  SCAN HIT  ' + $_) }
     Remove-Item -LiteralPath $work -Recurse -Force
     Fail ('secret / personal-data scan found ' + $hits.Count + ' hit(s); nothing was written')
 }
-Say ('scan clean: ' + @(Get-ChildItem -LiteralPath $kit, $ws -Recurse -File -Force).Count + ' files checked')
+Show-Msg ('scan clean: ' + @(Get-ChildItem -LiteralPath $kit, $ws -Recurse -File -Force).Count + ' files checked')
 if ($ScanOnly) { Remove-Item -LiteralPath $work -Recurse -Force; exit 0 }
 
 # ---- workspace.tar.gz (sorted, fixed mtime, no gzip timestamp) --------------------------
@@ -208,5 +208,5 @@ try {
 Remove-Item -LiteralPath $work -Recurse -Force
 
 $h = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLower()
-Say ('wrote ' + $zip)
-Say ('entries: ' + @($entries).Count + '   sha256: ' + $h)
+Show-Msg ('wrote ' + $zip)
+Show-Msg ('entries: ' + @($entries).Count + '   sha256: ' + $h)

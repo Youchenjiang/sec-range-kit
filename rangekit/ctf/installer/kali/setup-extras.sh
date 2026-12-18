@@ -7,7 +7,7 @@ U="${1:?kali user needed}"
 WS_NAME="${2:-workspace}"
 PKG="${3:?package dir needed}"
 SKIP_DOCKER="${4:-0}"
-[ "$(id -u)" = 0 ] || { echo "run as root"; exit 1; }
+[[ "$(id -u)" = 0 ]] || { echo "run as root"; exit 1; }
 id "$U" >/dev/null 2>&1 || { echo "user $U does not exist"; exit 1; }
 H=$(getent passwd "$U" | cut -d: -f6)
 WS="$H/ctf/$WS_NAME"
@@ -21,7 +21,7 @@ PY313=$(command -v python3.13 || command -v python3)   # Kali rolling may no lon
 # ---------------------------------------------------------------- 1. full apt list
 inst_apt_batch() {
   apt_install_list "$K/apt-packages.txt" "$STATE/apt-failed.txt"
-  [ -f /usr/share/wordlists/rockyou.txt ] || { [ -f /usr/share/wordlists/rockyou.txt.gz ] && gunzip -k /usr/share/wordlists/rockyou.txt.gz; }
+  [[ -f /usr/share/wordlists/rockyou.txt ]] || { [[ -f /usr/share/wordlists/rockyou.txt.gz ]] && gunzip -k /usr/share/wordlists/rockyou.txt.gz; }
   command -v nmap >/dev/null
 }
 rm -f "$STATE/apt-update-extras.done"   # always refresh the index for a later run
@@ -63,7 +63,7 @@ step pipx-tools inst_pipx_tools
 
 # ---------------------------------------------------------------- 4. 系統 Python 的補充套件
 inst_py_extras() {
-  pip3 install --break-system-packages randcrack || return 1
+  pip3 install --break-system-packages --only-binary :all: randcrack || return 1
   local sp; sp=$(python3 -c "import site; print(site.getsitepackages()[0])"); mkdir -p "$sp"
   fetch -o "$sp/hlextend.py" https://raw.githubusercontent.com/stephenbradshaw/hlextend/master/hlextend.py || return 1
   # Debian 的 python3-pycryptodome 提供的是 Cryptodome；解題腳本用的是 Crypto，所以替使用者另外裝一份
@@ -113,7 +113,7 @@ inst_sstimap() {
 inst_hayabusa() {
   local url b; url=$(gh_asset Yamato-Security/hayabusa "'lin-x64-gnu' in n") || return 1
   rm -rf /opt/hayabusa && mkdir -p /opt/hayabusa && fetch -o /tmp/hayabusa.zip "$url" && cd /opt/hayabusa && 7z x -y /tmp/hayabusa.zip >/dev/null \
-  && b=$(ls /opt/hayabusa/hayabusa-*-lin-x64-gnu | head -1) && chmod +x "$b" \
+  && b=$(find /opt/hayabusa -maxdepth 1 -name 'hayabusa-*-lin-x64-gnu' | head -1) && chmod +x "$b" \
   && printf '#!/bin/sh\ncd /opt/hayabusa && exec %s "$@"\n' "$b" > /usr/local/bin/hayabusa && chmod +x /usr/local/bin/hayabusa && chmod -R a+rX /opt/hayabusa
 }
 inst_rustscan() {   # HexStrike 會用到的快速埠掃描器（選用）
@@ -122,10 +122,11 @@ inst_rustscan() {   # HexStrike 會用到的快速埠掃描器（選用）
   case "$url" in
     *.zip) 7z x -y pkg >/dev/null ;;
     *.tar.gz|*.tgz) tar -xf pkg ;;
+    *) ;;
   esac
-  for f in *.tar.gz *.tgz; do [ -f "$f" ] && tar -xf "$f"; done
+  for f in *.tar.gz *.tgz; do [[ -f "$f" ]] && tar -xf "$f"; done
   local b; b=$(find /tmp/rs -type f -name rustscan | head -1)
-  [ -n "$b" ] && install -m 755 "$b" /usr/local/bin/rustscan && command rustscan --version
+  [[ -n "$b" ]] && install -m 755 "$b" /usr/local/bin/rustscan && command rustscan --version
 }
 step pycdc inst_pycdc_build
 step RsaCtfTool inst_rsactftool
@@ -161,9 +162,9 @@ step dotnet-ilspycmd inst_dotnet_ilspy
 GHIDRA_ZIP=ghidra_11.1.2_PUBLIC_20240709.zip
 GHIDRA_SHA256=219ec130b901645779948feeb7cc86f131dd2da6c36284cf538c3a7f3d44b588   # 官方發行頁公布的值
 inst_ghidra() {
-  [ -x /opt/ghidra_11.1.2_PUBLIC/ghidraRun ] && return 0
+  [[ -x /opt/ghidra_11.1.2_PUBLIC/ghidraRun ]] && return 0
   fetch -o "/tmp/$GHIDRA_ZIP" "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_11.1.2_build/$GHIDRA_ZIP" || return 1
-  if [ "${#GHIDRA_SHA256}" = 64 ]; then echo "$GHIDRA_SHA256  /tmp/$GHIDRA_ZIP" | sha256sum -c - || return 1; fi
+  if [[ "${#GHIDRA_SHA256}" = 64 ]]; then echo "$GHIDRA_SHA256  /tmp/$GHIDRA_ZIP" | sha256sum -c - || return 1; fi
   cd /opt && unzip -q -o "/tmp/$GHIDRA_ZIP" && rm -f "/tmp/$GHIDRA_ZIP" \
   && ln -sf /opt/ghidra_11.1.2_PUBLIC/ghidraRun /usr/local/bin/ghidra && chmod -R a+rX /opt/ghidra_11.1.2_PUBLIC
 }
@@ -177,7 +178,8 @@ inst_go_tools() {
            github.com/hahwul/dalfox/v2; do
     as_user env GOTOOLCHAIN=auto GOFLAGS=-buildvcs=false go install "$m@latest" || { echo "go install $m 失敗"; rc=1; }
   done
-  for f in "$H"/go/bin/*; do [ -f "$f" ] && ln -sf "$f" /usr/local/bin/; done
+  for f in "$H"/go/bin/*; do [[ -f "$f" ]] && ln -sf "$f" /usr/local/bin/; done
+  # shellcheck disable=SC2016
   grep -q 'go/bin' "$H/.bashrc" 2>/dev/null || echo 'export PATH=$PATH:$HOME/go/bin' >> "$H/.bashrc"
   return $rc
 }
@@ -187,9 +189,9 @@ step go-tools inst_go_tools
 HEX_COMMIT=9b8c780f324ce5145a322bfa23c98886f8424ba3
 inst_hexstrike() {
   local hx="$H/hexstrike-ai" py="${PY313:-python3}"
-  if [ ! -d "$hx/.git" ]; then as_user git clone https://github.com/0x4m4/hexstrike-ai.git "$hx" || return 1; fi
+  if [[ ! -d "$hx/.git" ]]; then as_user git clone https://github.com/0x4m4/hexstrike-ai.git "$hx" || return 1; fi
   as_user git -C "$hx" checkout -q "$HEX_COMMIT" 2>/dev/null || echo "找不到固定的版本 $HEX_COMMIT，改用預設分支最新版"
-  [ -x "$hx/hexstrike-env/bin/python3" ] || as_user "$py" -m venv "$hx/hexstrike-env" || return 1
+  [[ -x "$hx/hexstrike-env/bin/python3" ]] || as_user "$py" -m venv "$hx/hexstrike-env" || return 1
   local pip="$hx/hexstrike-env/bin/pip"
   as_user "$pip" install -q --upgrade pip
   # 先照原環境的版本清單原樣安裝（--no-deps：清單本身已是完整的一組，不讓 pip 重新解析相依）；
@@ -214,7 +216,7 @@ inst_hexstrike() {
 EOF
   chown "$U:$U" "$hx/hexstrike-ai-mcp.json"
   # register the MCP server in the workspace (the core tier ships empty MCP files)
-  if [ -d "$WS" ]; then
+  if [[ -d "$WS" ]]; then
     WS="$WS" python3 - <<'PYEOF'
 import json, os
 ws = os.environ['WS']
@@ -241,14 +243,14 @@ inst_docker_images() {
   timeout 20 docker info >/dev/null 2>&1 || { echo "Docker 尚未就緒"; return 1; }
   local rc=0 img i
   for img in ubuntu:18.04 ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 sagemath/sagemath:latest; do
-    for i in $(seq 1 20); do docker pull -q "$img" && break; sleep 3; done
+    for _ in $(seq 1 20); do docker pull -q "$img" && break; sleep 3; done
     docker image inspect "$img" >/dev/null 2>&1 || { echo "拉不到 $img"; rc=1; }
   done
   return $rc
 }
-if [ "$SKIP_DOCKER" = 1 ]; then skip_note docker-images "Docker not requested"; else step docker-images inst_docker_images; fi
+if [[ "$SKIP_DOCKER" = 1 ]]; then skip_note docker-images "Docker not requested"; else step docker-images inst_docker_images; fi
 
 print_summary
-[ -s "$STATE/apt-failed.txt" ] && echo "apt names missing/failed (extras): $(cat "$STATE/apt-failed.txt")"
+[[ -s "$STATE/apt-failed.txt" ]] && echo "apt names missing/failed (extras): $(cat "$STATE/apt-failed.txt")"
 echo "################ setup-extras end $(date '+%F %T')"
-[ "$NFAIL" = 0 ]
+[[ "$NFAIL" = 0 ]]

@@ -10,14 +10,15 @@ PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 case "${1:-}" in
   stop)   tools/hexstrike-server.sh stop; exit 0 ;;
   status) exec ./start.sh ;;
+  *) ;;
 esac
 
-if [ ! -s "$HOME/.ctf-player" ] && [ -t 0 ]; then
+if [[ ! -s "$HOME/.ctf-player" ]] && [[ -t 0 ]]; then
   read -r -p "你的名字（英文或拼音；寫在筆記與 write-up 的「解題者」）: " p
-  [ -n "$p" ] && echo "$p" > "$HOME/.ctf-player"
+  [[ -n "$p" ]] && echo "$p" > "$HOME/.ctf-player"
 fi
 
-if [ -e "/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe" ]; then
+if [[ -e "/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe" ]]; then
   echo "[Docker Desktop]"
   if command -v docker >/dev/null 2>&1 && timeout 10 docker info >/dev/null 2>&1; then echo "      已在執行"
   else
@@ -26,12 +27,12 @@ if [ -e "/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe" ]; then
     for i in $(seq 1 36); do command -v docker >/dev/null 2>&1 && timeout 5 docker info >/dev/null 2>&1 && break; printf "."; sleep 5; done; echo
   fi
 fi
-if [ -x "$HOME/hexstrike-ai/hexstrike-env/bin/python3" ]; then
+if [[ -x "$HOME/hexstrike-ai/hexstrike-env/bin/python3" ]]; then
   echo "[HexStrike API server]"; tools/hexstrike-server.sh start 2>&1 | sed 's/^/      /'
 fi
 
 # Claude Code 的 VS Code 擴充套件（WSL 端）：第一次才試，失敗不影響
-if command -v code >/dev/null 2>&1 && [ ! -e "$HOME/.cache/.cc-ext-tried" ]; then
+if command -v code >/dev/null 2>&1 && [[ ! -e "$HOME/.cache/.cc-ext-tried" ]]; then
   mkdir -p "$HOME/.cache"; touch "$HOME/.cache/.cc-ext-tried"
   timeout 120 code --install-extension anthropic.claude-code >/dev/null 2>&1 || true
 fi

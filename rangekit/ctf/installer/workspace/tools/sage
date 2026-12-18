@@ -4,6 +4,6 @@
 #       tools/sage                 互動式
 #       tools/sage -c "print(factor(2^64+1))"
 # 容器內以 root 執行才能寫入掛載的資料夾；產生的 *.sage.py 會是 root 擁有，可直接 rm -f。
-T=""; [ -t 0 ] && T="-t"
+T=""; [[ -t 0 ]] && T="-t"
 exec docker run --rm -i $T -u 0:0 -e HOME=/tmp -v "$PWD":/work -w /work \
   --entrypoint /home/sage/sage/sage sagemath/sagemath:latest "$@"

@@ -9,7 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $env:WSL_UTF8 = '1'
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { Write-Verbose $_.Exception.Message }
 Set-Location $env:SystemDrive\
 function Say($m, $c = 'Gray') { Write-Host $m -ForegroundColor $c }
 function Done($code) { Say ''; Read-Host '按 Enter 關閉視窗' | Out-Null; exit $code }

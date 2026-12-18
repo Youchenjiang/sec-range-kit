@@ -41,7 +41,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $ProgressPreference = 'SilentlyContinue'
-try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { }
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { Write-Verbose $_.Exception.Message }
 $env:WSL_UTF8 = '1'
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $env:SystemDrive\
@@ -55,7 +55,7 @@ $Results = New-Object System.Collections.ArrayList
 $Checks = New-Object System.Collections.ArrayList
 
 # ------------------------------------------------------------------ helpers
-function Say($msg, $color = 'Gray') { Write-Host $msg -ForegroundColor $color; try { Add-Content -Path $LogFile -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg) -Encoding UTF8 } catch { } }
+function Say($msg, $color = 'Gray') { Write-Host $msg -ForegroundColor $color; try { Add-Content -Path $LogFile -Value ("{0} {1}" -f (Get-Date -Format 'HH:mm:ss'), $msg) -Encoding UTF8 } catch { Write-Verbose $_.Exception.Message } }
 function Head($msg) { Say ''; Say ("=== {0} ===" -f $msg) 'Cyan' }
 function Note($name, $status, $detail = '') {   # status: OK / FAIL / SKIP / WARN
   [void]$Results.Add([pscustomobject]@{ Step = $name; Status = $status; Detail = $detail })
@@ -122,36 +122,42 @@ function Copy-Package {
     $b = [IO.File]::ReadAllBytes($_.FullName)
     if ($b -contains 13) { [IO.File]::WriteAllBytes($_.FullName, [byte[]]@($b | Where-Object { $_ -ne 13 })) }
   }
-  Get-ChildItem $PkgDir -Recurse -File | ForEach-Object { try { Unblock-File -LiteralPath $_.FullName } catch { } }
+  Get-ChildItem $PkgDir -Recurse -File | ForEach-Object { try { Unblock-File -LiteralPath $_.FullName } catch { Write-Verbose $_.Exception.Message } }
   return $true
 }
 
 # ------------------------------------------------------------------ preflight
-function Invoke-Preflight([switch]$ForExtras) {
-  Head '事前檢查'
-  $Checks.Clear()
+function Test-PreflightPackage {
   if ($Here -match '\\Temp\\Temp\d+_|\.zip\\') { Add-Check '安裝包位置' 'FAIL' "目前在 zip 裡面：$Here" '先對 zip 按右鍵「解壓縮全部」，再從解壓縮後的資料夾執行。' }
   else { Add-Check '安裝包位置' 'OK' $Here }
   if ($Here -match '[^\x00-\x7F]' -or $env:USERNAME -match '[^\x00-\x7F]') { Add-Check '路徑 / 使用者名稱' 'OK' '含非英文字元：安裝程式會改用 C:\ProgramData\ctf-kit，Kali 使用者名稱自動取英數字' }
   if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Add-Check 'PowerShell 模式' 'FAIL' "語言模式是 $($ExecutionContext.SessionState.LanguageMode)（被公司原則限制）" '這台電腦被管理員限制執行腳本，請換一台個人電腦。' }
+}
+function Test-PreflightSystem {
   try { $os = Get-CimInstance Win32_OperatingSystem; $build = [int]$os.BuildNumber; $cap = $os.Caption } catch { $build = [Environment]::OSVersion.Version.Build; $cap = 'Windows' }
   if ($build -lt 19041) { Add-Check 'Windows 版本' 'FAIL' "$cap（組建 $build）太舊" 'WSL2 需要 Windows 10 2004（19041）以上或 Windows 11：請先 Windows Update。' } else { Add-Check 'Windows 版本' 'OK' "$cap 組建 $build" }
   $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
   if ($arch -eq 'AMD64') { Add-Check 'CPU 架構' 'OK' 'x64' } else { Add-Check 'CPU 架構' 'WARN' $arch '這個安裝包針對 x64；ARM 電腦 pwndbg 與部分工具可能裝不起來。' }
+}
+function Test-PreflightVirtualization {
   try {
     $virt = (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationFirmwareEnabled
     $hyper = (Get-CimInstance Win32_ComputerSystem).HypervisorPresent
     if ($virt -or $hyper) { Add-Check '虛擬化' 'OK' $(if ($hyper) { 'Hypervisor 已在執行' } else { 'BIOS 已開啟' }) }
     else { Add-Check '虛擬化' 'WARN' '偵測不到（可能沒開）' '若稍後 WSL 啟動失敗：重開機進 BIOS/UEFI 開 Intel VT-x 或 AMD-V（SVM）。虛擬機請開巢狀虛擬化。' }
   } catch { Add-Check '虛擬化' 'WARN' '無法偵測' '' }
+}
+function Test-PreflightResources([bool]$ForExtras) {
   try { $free = [math]::Round((Get-PSDrive -Name $env:SystemDrive.TrimEnd(':')).Free / 1GB) } catch { $free = -1 }
   $need = if ($ForExtras) { 60 } else { 20 }
   if ($free -ge 0 -and $free -lt ($need - 10)) { Add-Check '磁碟空間' 'FAIL' "系統碟剩 $free GB" "至少要 $need GB（核心約 8 GB，選配約再 50 GB）：先清出空間。" }
   elseif ($free -ge 0 -and $free -lt $need) { Add-Check '磁碟空間' 'WARN' "系統碟剩 $free GB" "建議 $need GB 以上。" }
   else { Add-Check '磁碟空間' 'OK' "系統碟剩 $free GB" }
-  try { $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB); if ($ram -lt 8) { Add-Check '記憶體' 'WARN' "$ram GB" '8 GB 以下會偏慢，解題時關掉瀏覽器多餘分頁。' } else { Add-Check '記憶體' 'OK' "$ram GB" } } catch { }
+  try { $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB); if ($ram -lt 8) { Add-Check '記憶體' 'WARN' "$ram GB" '8 GB 以下會偏慢，解題時關掉瀏覽器多餘分頁。' } else { Add-Check '記憶體' 'OK' "$ram GB" } } catch { Write-Verbose $_.Exception.Message }
   if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) {
     Add-Check '待重新開機' 'WARN' 'Windows 有更新等待重開機' '先重開機再安裝，可避免 WSL 安裝卡住。' }
+}
+function Test-PreflightTools {
   if (Get-Command winget.exe -ErrorAction SilentlyContinue) { Add-Check 'winget' 'OK' '可用' } else { Add-Check 'winget' 'WARN' '找不到' '到 Microsoft Store 搜尋「App Installer」更新。沒有 winget 時 VS Code 會改用官方安裝檔直接下載；Docker Desktop 則需要手動安裝。' }
   if (Test-WslReady) {
     $d = @(Get-Distros)
@@ -160,53 +166,70 @@ function Invoke-Preflight([switch]$ForExtras) {
   } else { Add-Check 'WSL' 'WARN' '尚未啟用' '安裝程式會啟用（會跳一次 UAC 要你按「是」），然後要重新開機一次。' }
   if (Get-CodeCmd) { Add-Check 'VS Code' 'OK' '已安裝' } else { Add-Check 'VS Code' 'OK' '未安裝（核心層會裝）' }
   if (Test-Path (Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe')) { Add-Check 'Docker Desktop' 'OK' '已安裝' } else { Add-Check 'Docker Desktop' 'OK' '未安裝（選配層才裝）' }
+}
+function Test-PreflightNetwork {
   $net = @(); foreach ($u in 'https://github.com', 'http://http.kali.org', 'https://downloads.claude.ai') { $r = Test-Url $u; if (-not $r.Ok) { $net += "$u ($($r.Info))" } }
   if ($net.Count -eq 0) { Add-Check '網路' 'OK' 'GitHub / Kali 套件庫 / Claude 下載站都連得到' }
   else { Add-Check '網路' 'FAIL' ('連不到：' + ($net -join '；')) '檢查網路、代理或防火牆；公司/學校網路可能擋掉。換手機熱點試試。若 VPN 全流量轉發也可能影響，先斷開再裝。' }
   Add-Check '權限' 'OK' $(if (Test-Admin) { '目前是系統管理員' } else { '一般使用者（需要時會跳 UAC）' })
+}
+function Show-PreflightResult {
   foreach ($c in $Checks) {
     $col = @{ OK = 'Green'; WARN = 'Yellow'; FAIL = 'Red' }[$c.Level]
     Say ("{0} {1}：{2}" -f @{ OK = '[ OK ]'; WARN = '[WARN]'; FAIL = '[FAIL]' }[$c.Level], $c.Name, $c.Detail) $col
   }
   $todo = @($Checks | Where-Object { $_.Level -ne 'OK' -and $_.Action })
   if ($todo.Count) { Say ''; Say '需要你處理 / 注意：' 'Yellow'; foreach ($c in $todo) { Say ("  - {0}：{1}" -f $c.Name, $c.Action) 'Yellow' } }
+}
+function Invoke-Preflight([switch]$ForExtras) {
+  Head '事前檢查'
+  $Checks.Clear()
+  Test-PreflightPackage
+  Test-PreflightSystem
+  Test-PreflightVirtualization
+  Test-PreflightResources ([bool]$ForExtras)
+  Test-PreflightTools
+  Test-PreflightNetwork
+  Show-PreflightResult
   return (@($Checks | Where-Object { $_.Level -eq 'FAIL' }).Count -eq 0)
 }
 
 # ------------------------------------------------------------------ WSL + distro
+function Enable-WslFeatures {
+  $done = $false
+  try { $p = Start-Process wsl.exe -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait -PassThru -ErrorAction Stop; $done = ($p.ExitCode -eq 0) } catch { Say '沒有取得系統管理員權限（或你按了「否」）。' 'Red' }
+  if ($done) { return $true }
+  Say '改用 DISM 啟用 Windows 功能…'
+  try {
+    $cmd = 'dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart; dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart'
+    $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', $cmd -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
+    return ($p.ExitCode -in 0, 3010)
+  } catch { Write-Verbose $_.Exception.Message; return $false }
+}
 function Enable-Wsl {
   Head 'WSL2'
   if (Test-WslReady) { & wsl.exe --set-default-version 2 2>&1 | Out-Null; Note 'WSL2' 'OK' '已啟用'; return $true }
   Say '正在啟用 WSL。會跳出 Windows 的「使用者帳戶控制」視窗，請按「是」。' 'Yellow'
-  $done = $false
-  try { $p = Start-Process wsl.exe -ArgumentList '--install', '--no-distribution' -Verb RunAs -Wait -PassThru -ErrorAction Stop; $done = ($p.ExitCode -eq 0) } catch { Say '沒有取得系統管理員權限（或你按了「否」）。' 'Red' }
-  if (-not $done) {
-    Say '改用 DISM 啟用 Windows 功能…'
-    try {
-      $cmd = 'dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart; dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart'
-      $p = Start-Process powershell.exe -ArgumentList '-NoProfile', '-Command', $cmd -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ErrorAction Stop
-      $done = ($p.ExitCode -in 0, 3010)
-    } catch { }
-  }
-  if (-not $done) { Note 'WSL2' 'FAIL' '無法啟用。請用「系統管理員」開 PowerShell 執行：wsl --install --no-distribution，重開機後再跑 install.bat。'; return $false }
+  if (-not (Enable-WslFeatures)) { Note 'WSL2' 'FAIL' '無法啟用。請用「系統管理員」開 PowerShell 執行：wsl --install --no-distribution，重開機後再跑 install.bat。'; return $false }
   if (Test-WslReady) { Note 'WSL2' 'OK' '已啟用（不需重開機）'; return $true }
   Note 'WSL2' 'WARN' '功能已啟用，需要重新開機'
   Request-Reboot '已啟用 WSL 所需的 Windows 功能，必須重新開機才能繼續。'
 }
-function Install-Distro {
-  Head "Kali Linux（$DistroName）"
-  if ((Get-Distros) -notcontains $DistroName) {
-    Say '正在下載並安裝 Kali Linux（約 1 GB，幾分鐘）…'
-    $extra = @(@(), @('--web-download'), @('--web-download'))
-    for ($i = 0; $i -lt 3 -and ((Get-Distros) -notcontains $DistroName); $i++) {
-      if ($DistroName -eq 'kali-linux') { $a = @('--install', '-d', 'kali-linux', '--no-launch') + $extra[$i] } else { $a = @('--install', 'kali-linux', '--name', $DistroName, '--no-launch') + $extra[$i] }
-      $out = Invoke-Wsl $a; $out | ForEach-Object { Say "  $_" }
-      if ((Get-Distros) -notcontains $DistroName) {
-        $hint = Explain-WslError ($out -join "`n"); if ($hint) { Say "  提示：$hint" 'Yellow' }
-        if ($i -eq 0) { Say '  更新 WSL 後重試…'; Invoke-Wsl @('--update') | ForEach-Object { Say "  $_" } }
-      }
+function Install-KaliImage {
+  Say '正在下載並安裝 Kali Linux（約 1 GB，幾分鐘）…'
+  $extra = @(@(), @('--web-download'), @('--web-download'))
+  for ($i = 0; $i -lt 3 -and ((Get-Distros) -notcontains $DistroName); $i++) {
+    if ($DistroName -eq 'kali-linux') { $a = @('--install', '-d', 'kali-linux', '--no-launch') + $extra[$i] } else { $a = @('--install', 'kali-linux', '--name', $DistroName, '--no-launch') + $extra[$i] }
+    $out = Invoke-Wsl $a; $out | ForEach-Object { Say "  $_" }
+    if ((Get-Distros) -notcontains $DistroName) {
+      $hint = Explain-WslError ($out -join "`n"); if ($hint) { Say "  提示：$hint" 'Yellow' }
+      if ($i -eq 0) { Say '  更新 WSL 後重試…'; Invoke-Wsl @('--update') | ForEach-Object { Say "  $_" } }
     }
   }
+}
+function Install-Distro {
+  Head "Kali Linux（$DistroName）"
+  if ((Get-Distros) -notcontains $DistroName) { Install-KaliImage }
   if ((Get-Distros) -notcontains $DistroName) { Note 'Kali 發行版' 'FAIL' '安裝失敗。若剛啟用 WSL 請重開機；或手動執行「wsl --install -d kali-linux」看錯誤訊息，把畫面貼給負責人（隊長）。'; return $false }
   $rootId = Last-Match (Invoke-Wsl @('-d', $DistroName, '-u', 'root', '--', 'id', '-u')) '^\d+$'
   if ("$rootId" -ne '0') { Note 'Kali 發行版' 'FAIL' "無法以 root 進入 $DistroName。先手動執行一次「wsl -d $DistroName」完成初始化（可能要先設帳號，設完輸入 exit），再重新執行。"; return $false }
@@ -231,33 +254,31 @@ function Setup-KaliUser {
   return $true
 }
 function Save-KaliLog($name) {
-  try { Invoke-Wsl @('-d', $DistroName, '-u', 'root', '--', 'bash', '-c', 'tail -n 600 /var/log/ctf-install.log') | Set-Content -Path (Join-Path $LogDir $name) -Encoding UTF8 } catch { }
+  try { Invoke-Wsl @('-d', $DistroName, '-u', 'root', '--', 'bash', '-c', 'tail -n 600 /var/log/ctf-install.log') | Set-Content -Path (Join-Path $LogDir $name) -Encoding UTF8 } catch { Write-Verbose $_.Exception.Message }
 }
 
 # ------------------------------------------------------------------ Windows side: VS Code, launcher
+function Install-VSCodeWinget {
+  if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) { return }
+  Say '正在用 winget 安裝 VS Code…'
+  [void](Retry 2 { & winget.exe install -e --id Microsoft.VisualStudioCode --accept-source-agreements --accept-package-agreements --silent 2>&1 | ForEach-Object { if ("$_".Trim()) { Add-Content -Path $LogFile -Value "  $_" -Encoding UTF8 } }; [bool](Get-CodeCmd) })
+}
+function Install-VSCodeDirect {
+  Say 'winget 不可用或失敗，改直接下載官方安裝檔…'
+  $exe = Join-Path $LogDir 'VSCodeUserSetup.exe'
+  $url = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'https://update.code.visualstudio.com/latest/win32-arm64-user/stable' } else { 'https://update.code.visualstudio.com/latest/win32-x64-user/stable' }
+  $got = Retry 3 { try { Invoke-WebRequest -Uri $url -OutFile $exe -UseBasicParsing -TimeoutSec 600; (Test-Path $exe) -and ((Get-Item $exe).Length -gt 50MB) } catch { $false } }
+  if (-not $got) { return }
+  $sig = Get-AuthenticodeSignature $exe
+  if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match 'Microsoft Corporation') {
+    Start-Process $exe -ArgumentList '/VERYSILENT', '/NORESTART', '/MERGETASKS=!runcode' -Wait
+  } else { Say "  安裝檔簽章不是 Microsoft（$($sig.Status)），已拒絕執行。" 'Red' }
+}
 function Install-VSCode {
   Head 'VS Code'
+  if (-not (Get-CodeCmd)) { Install-VSCodeWinget }
+  if (-not (Get-CodeCmd)) { Install-VSCodeDirect }
   $code = Get-CodeCmd
-  if (-not $code) {
-    if (Get-Command winget.exe -ErrorAction SilentlyContinue) {
-      Say '正在用 winget 安裝 VS Code…'
-      [void](Retry 2 { & winget.exe install -e --id Microsoft.VisualStudioCode --accept-source-agreements --accept-package-agreements --silent 2>&1 | ForEach-Object { if ("$_".Trim()) { Add-Content -Path $LogFile -Value "  $_" -Encoding UTF8 } }; [bool](Get-CodeCmd) })
-      $code = Get-CodeCmd
-    }
-    if (-not $code) {
-      Say 'winget 不可用或失敗，改直接下載官方安裝檔…'
-      $exe = Join-Path $LogDir 'VSCodeUserSetup.exe'
-      $url = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'https://update.code.visualstudio.com/latest/win32-arm64-user/stable' } else { 'https://update.code.visualstudio.com/latest/win32-x64-user/stable' }
-      $got = Retry 3 { try { Invoke-WebRequest -Uri $url -OutFile $exe -UseBasicParsing -TimeoutSec 600; (Test-Path $exe) -and ((Get-Item $exe).Length -gt 50MB) } catch { $false } }
-      if ($got) {
-        $sig = Get-AuthenticodeSignature $exe
-        if ($sig.Status -eq 'Valid' -and $sig.SignerCertificate.Subject -match 'Microsoft Corporation') {
-          Start-Process $exe -ArgumentList '/VERYSILENT', '/NORESTART', '/MERGETASKS=!runcode' -Wait
-          $code = Get-CodeCmd
-        } else { Say "  安裝檔簽章不是 Microsoft（$($sig.Status)），已拒絕執行。" 'Red' }
-      }
-    }
-  }
   if (-not $code) { Note 'VS Code' 'FAIL' '沒裝成功。不影響解題（可用終端機直接跑 claude）；稍後可到 https://code.visualstudio.com 自行安裝。'; return }
   Note 'VS Code' 'OK'
   & $code --install-extension ms-vscode-remote.remote-wsl --force 2>&1 | Out-Null

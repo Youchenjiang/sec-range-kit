@@ -33,10 +33,12 @@ EVENT_PATTERNS = [
 
 
 def installer_text_files() -> list[Path]:
+    """Text files of the installer that the content checks read."""
     return sorted(p for p in INSTALLER.rglob("*") if p.is_file() and p.suffix in TEXT_SUFFIXES)
 
 
 def run_build(*args: str) -> subprocess.CompletedProcess:
+    """Run build-teammate-kit.ps1 with Windows PowerShell and return the finished process."""
     assert WINDOWS_PS is not None
     return subprocess.run(
         [WINDOWS_PS, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(BUILD), *args],
@@ -44,7 +46,10 @@ def run_build(*args: str) -> subprocess.CompletedProcess:
 
 
 class InstallerSourceTests(unittest.TestCase):
+    """Static checks on the installer sources."""
+
     def test_no_event_or_personal_data(self) -> None:
+        """no event or personal data."""
         files = installer_text_files()
         self.assertGreater(len(files), 20)
         for path in files:
@@ -54,11 +59,13 @@ class InstallerSourceTests(unittest.TestCase):
                     self.assertIsNone(pattern.search(text))
 
     def test_event_templates_have_fill_fields(self) -> None:
+        """event templates have fill fields."""
         for rel in ("workspace/docs/EVENT-INFO.md", "workspace/docs/TEAM-RULES.md", "docs/manual.zh-TW.md"):
             with self.subTest(file=rel):
                 self.assertIn("<<FILL:", (INSTALLER / rel).read_text(encoding="utf-8"))
 
     def test_no_portfwd_and_no_second_skill_set(self) -> None:
+        """no portfwd and no second skill set."""
         self.assertFalse(list(INSTALLER.rglob("*portfwd*")))
         for path in installer_text_files():
             if path.suffix in {".sh", ".ps1", ".bat"}:
@@ -68,6 +75,7 @@ class InstallerSourceTests(unittest.TestCase):
         self.assertEqual({"autopilot", "solve"}, {p.name for p in skills.iterdir() if p.is_dir()})
 
     def test_flags_are_recorded_never_submitted(self) -> None:
+        """flags are recorded never submitted."""
         flag_sh = (INSTALLER / "workspace" / "flag.sh").read_text(encoding="utf-8")
         self.assertIn("loot/flags.md", flag_sh)
         for banned in ("curl", "wget", "http://", "https://", "requests", "attempt"):
@@ -79,6 +87,7 @@ class InstallerSourceTests(unittest.TestCase):
         self.assertIn("不提交", (INSTALLER / "workspace" / "AGENTS.md").read_text(encoding="utf-8"))
 
     def test_notes_format_matches_windows_workspace(self) -> None:
+        """notes format matches windows workspace."""
         status = "- status: open        (open / working / stuck / parked / found / accepted / rejected)"
         windows = (ROOT / "rangekit" / "ctf" / "workspace" / "new-challenge.ps1").read_text(encoding="utf-8")
         kali = (INSTALLER / "workspace" / "templates" / "notes.md").read_text(encoding="utf-8")
@@ -90,6 +99,7 @@ class InstallerSourceTests(unittest.TestCase):
 
     @unittest.skipUnless(BASH, "bash is required")
     def test_shell_scripts_are_valid_bash(self) -> None:
+        """shell scripts are valid bash."""
         for path in sorted(INSTALLER.rglob("*.sh")) + [INSTALLER / "workspace" / "tools" / "sage"]:
             with self.subTest(script=path.name):
                 res = subprocess.run([BASH, "-n", path.relative_to(ROOT).as_posix()], cwd=ROOT,
@@ -98,17 +108,22 @@ class InstallerSourceTests(unittest.TestCase):
 
     @unittest.skipUnless(HAVE_PWSH, "pwsh is required to parse scripts")
     def test_powershell_scripts_parse(self) -> None:
+        """powershell scripts parse."""
         failures, output = parse_failures(sorted(INSTALLER.rglob("*.ps1")))
         self.assertEqual(0, failures, output)
 
     def test_build_script_is_ascii(self) -> None:
+        """build script is ascii."""
         BUILD.read_text(encoding="ascii")
 
 
 @unittest.skipUnless(WINDOWS_PS, "the build script runs on Windows PowerShell")
 class InstallerBuildTests(unittest.TestCase):
+    """Runs the real build script (Windows only)."""
+
     @classmethod
     def setUpClass(cls) -> None:
+        """Build twice into temporary folders."""
         cls.tmp = tempfile.TemporaryDirectory()
         cls.out1 = Path(cls.tmp.name) / "o1"
         cls.out2 = Path(cls.tmp.name) / "o2"
@@ -117,9 +132,11 @@ class InstallerBuildTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
+        """Remove the temporary folders."""
         cls.tmp.cleanup()
 
     def test_build_succeeds_and_is_reproducible(self) -> None:
+        """build succeeds and is reproducible."""
         self.assertEqual(0, self.res1.returncode, self.res1.stdout + self.res1.stderr)
         self.assertEqual(0, self.res2.returncode, self.res2.stdout + self.res2.stderr)
         a = (self.out1 / "ctf-teammate-kit.zip").read_bytes()
@@ -127,6 +144,7 @@ class InstallerBuildTests(unittest.TestCase):
         self.assertEqual(hashlib.sha256(a).hexdigest(), hashlib.sha256(b).hexdigest())
 
     def test_zip_content(self) -> None:
+        """zip content."""
         with zipfile.ZipFile(self.out1 / "ctf-teammate-kit.zip") as z:
             names = z.namelist()
             self.assertTrue(all(n.startswith("ctf-teammate-kit/") for n in names))
@@ -150,6 +168,7 @@ class InstallerBuildTests(unittest.TestCase):
             self.assertNotIn(b"\r\n", t.extractfile("new.sh").read())  # type: ignore[union-attr]
 
     def test_scan_blocks_a_forbidden_string_and_writes_nothing(self) -> None:
+        """scan blocks a forbidden string and writes nothing."""
         out = Path(self.tmp.name) / "blocked"
         res = run_build("-OutDir", str(out), "-ForbiddenText", "CTFKitInstaller")
         self.assertNotEqual(0, res.returncode)
@@ -157,11 +176,13 @@ class InstallerBuildTests(unittest.TestCase):
         self.assertFalse((out / "ctf-teammate-kit.zip").exists())
 
     def test_event_dir_inside_repo_is_refused(self) -> None:
+        """event dir inside repo is refused."""
         res = run_build("-OutDir", str(Path(self.tmp.name) / "x"), "-EventDir", str(INSTALLER / "docs"))
         self.assertNotEqual(0, res.returncode)
         self.assertIn("inside the repository", res.stdout)
 
     def test_event_dir_outside_repo_is_injected(self) -> None:
+        """event dir outside repo is injected."""
         with tempfile.TemporaryDirectory() as ev:
             Path(ev, "EVENT-INFO.md").write_text("# Example Cup 1999\n", encoding="utf-8")
             out = Path(self.tmp.name) / "withevent"
