@@ -11,7 +11,8 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 from _ps_parse import HAVE_PWSH, parse_failures  # noqa: E402
 
-CTF = Path(__file__).resolve().parents[1] / "rangekit" / "ctf"
+ROOT = Path(__file__).resolve().parents[1]
+CTF = ROOT / "rangekit" / "ctf"
 SETUP_SH = CTF / "setup" / "ctf_setup.sh"
 TEMPLATES = sorted((CTF / "templates").glob("*.py"))
 BASH = shutil.which("bash")
@@ -32,7 +33,10 @@ class CtfKitTests(unittest.TestCase):
 
     @unittest.skipUnless(BASH, "bash is required")
     def test_setup_script_is_valid_bash(self) -> None:
-        res = subprocess.run([BASH, "-n", str(SETUP_SH)], capture_output=True, text=True, check=False)
+        # A relative path from the repo root works for Git Bash and for the WSL relay that Windows puts on PATH;
+        # a Windows absolute path does not survive the relay.
+        res = subprocess.run([BASH, "-n", SETUP_SH.relative_to(ROOT).as_posix()], cwd=ROOT,
+                             capture_output=True, text=True, check=False)
         self.assertEqual(0, res.returncode, res.stderr)
 
     def test_setup_script_keeps_env_assignments_working_as_root(self) -> None:
