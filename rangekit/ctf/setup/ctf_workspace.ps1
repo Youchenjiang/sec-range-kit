@@ -16,9 +16,13 @@
 #   <Workspace>\.mcp.json                   Burp MCP for Claude Code (written once, then left alone)
 #   <Workspace>\MCP_SETUP.zh-TW.md          how to connect the IDA Pro and Burp MCP servers
 #   <Workspace>\cheatsheets\                every sheet, including 00-triage.md
+#   <Workspace>\.claude\skills\solve, ctf-scenario   /solve (one challenge, stops at 'flag found'), and the scenario skill
+#   <Workspace>\tools\ctfd.py, ctfd.env.example   read-only CTFd helper (GET only; copy to ctfd.env and fill in yourself)
+#   <Workspace>\sage.ps1                    run SageMath in Docker on the current folder
 #   with -MultiAgent, for a team that runs more than one agent:
 #   <Workspace>\AGENTS.md                   rules for agents other than Claude Code (kit-managed)
 #   <Workspace>\dispatch\                   README and work-order templates (the orders you write are never touched)
+#   <Workspace>\.claude\skills\autopilot, .claude\agents\ctf-solver.md   dispatcher skill and one-challenge worker
 #   <Workspace>\BOARD.md, HANDOVER.md       blank templates, written once, then left alone
 #   <Workspace>\<category>\_cheatsheet.md   the category's sheet plus the matching ctf skill's quick start
 #   <Workspace>\<category>\_*.py            the category's solve template (web, pwn, crypto)
@@ -109,6 +113,27 @@ if ($MultiAgent) {
         foreach ($f in @('BOARD.md', 'HANDOVER.md')) {
             if (-not (Test-Path (Join-Path $Workspace $f))) { Copy-Item (Join-Path $ws $f) $Workspace }
         }
+    }
+}
+# Kit-owned skills (not third-party, so not in skills\): /solve and ctf-scenario always, /autopilot and
+# the ctf-solver agent for a multi-agent team. tools\ctfd.py is read-only (GET, one host); no tool here submits flags.
+Invoke-Step 'copy the solve and ctf-scenario skills, tools\ctfd.py, ctfd.env.example and sage.ps1' {
+    $ws = Join-Path $ctf 'workspace'
+    foreach ($skill in @('solve', 'ctf-scenario')) {
+        Copy-FolderContent (Join-Path $ws ('.claude\skills\' + $skill)) (Join-Path $skillsDest $skill)
+    }
+    New-Item -ItemType Directory -Force -Path (Join-Path $Workspace 'tools') | Out-Null
+    Copy-Item (Join-Path $ws 'tools\ctfd.py') (Join-Path $Workspace 'tools') -Force
+    Copy-Item (Join-Path $ws 'ctfd.env.example') $Workspace -Force
+    Copy-Item (Join-Path $ws 'sage.ps1') $Workspace -Force
+}
+if ($MultiAgent) {
+    Invoke-Step 'copy the autopilot skill and the ctf-solver agent' {
+        $ws = Join-Path $ctf 'workspace'
+        Copy-FolderContent (Join-Path $ws '.claude\skills\autopilot') (Join-Path $skillsDest 'autopilot')
+        $agents = Join-Path $Workspace '.claude\agents'
+        New-Item -ItemType Directory -Force -Path $agents | Out-Null
+        Copy-Item (Join-Path $ws '.claude\agents\ctf-solver.md') $agents -Force
     }
 }
 # Project-scoped MCP servers for Claude Code started in the workspace. Burp's server is
