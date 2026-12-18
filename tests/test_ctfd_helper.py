@@ -31,7 +31,6 @@ class Fake(BaseHTTPRequestHandler):
 
     def log_message(self, *args) -> None:
         """Keep the test output quiet."""
-        pass
 
     def reply(self, data, code=200) -> None:
         """Send a JSON or raw body."""
@@ -71,7 +70,7 @@ class CtfdHelperTests(unittest.TestCase):
         """Start the fake platform on a free local port."""
         cls.server = HTTPServer(("127.0.0.1", 0), Fake)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
-        cls.url = "http://127.0.0.1:%d/" % cls.server.server_port
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}/"
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -169,10 +168,10 @@ class CtfdHelperTests(unittest.TestCase):
     def test_config_needs_url_and_token_and_never_prints_the_token(self) -> None:
         """Config needs url and token and never prints the token."""
         root = Path(self.tmp.name)
-        (root / "ctfd.env").write_text("CTFD_URL=%s\nCTFD_TOKEN=secret-token\n" % self.url, encoding="utf-8")
+        (root / "ctfd.env").write_text(f"CTFD_URL={self.url}\nCTFD_TOKEN=secret-token\n", encoding="utf-8")
         cfg = self.ctfd.config()
         self.assertEqual("secret-token", cfg["CTFD_TOKEN"])
-        (root / "ctfd.env").write_text("CTFD_URL=%s\n" % self.url, encoding="utf-8")
+        (root / "ctfd.env").write_text(f"CTFD_URL={self.url}\n", encoding="utf-8")
         with self.assertRaises(SystemExit) as ctx:
             self.ctfd.config()
         self.assertNotIn("secret-token", str(ctx.exception))
