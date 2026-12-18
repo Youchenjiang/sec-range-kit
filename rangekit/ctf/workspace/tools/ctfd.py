@@ -165,6 +165,8 @@ def cmd_show(session, cid):
 def save_attachment(session, url, base):
     """Download one attachment; return its saved name, or None when the platform refused it."""
     name = os.path.basename(urlparse(url).path) or "file"
+    if name in (".", ".."):
+        name = "file"
     r = session.get(url)
     if r.status_code != 200:
         print(f"skip {name} (HTTP {r.status_code})")
@@ -194,10 +196,18 @@ def write_meta(base, d, got):
     print("challenge.md exists: wrote a dated copy next to it for diffing")
 
 
+def inside_workspace(outdir):
+    """The --dir folder as an absolute path; exits when it points outside the workspace."""
+    target = (ROOT / outdir).resolve()
+    if target != ROOT.resolve() and ROOT.resolve() not in target.parents:
+        sys.exit("--dir must stay inside the workspace folder: " + str(ROOT))
+    return target
+
+
 def cmd_fetch(session, cid, outdir):
     """Download a challenge's attachments (never overwriting a changed one) and write challenge.md."""
     d = api(session, f"challenges/{cid}")
-    base = Path(outdir) if outdir else ROOT / category_dir(d.get("category")) / slug(d["name"]) / "original"
+    base = inside_workspace(outdir) if outdir else ROOT / category_dir(d.get("category")) / slug(d["name"]) / "original"
     base.mkdir(parents=True, exist_ok=True)
     got = [n for n in (save_attachment(session, f, base) for f in d.get("files") or []) if n]
     write_meta(base, d, got)

@@ -143,6 +143,16 @@ class CtfdHelperTests(unittest.TestCase):
         self.assertEqual(b"v1", (original / "a.bin").read_bytes())
         self.assertEqual(1, len(list(original.glob("a.bin.updated-*"))))
 
+    def test_fetch_dir_must_stay_inside_the_workspace(self) -> None:
+        """A --dir outside the workspace is refused before anything is requested or written."""
+        outside = Path(self.tmp.name).parent / "outside-ctfd-test"
+        for bad in (str(outside), "../outside-ctfd-test", "a/../../outside-ctfd-test"):
+            with self.subTest(dir=bad), self.assertRaises(SystemExit):
+                self.ctfd.cmd_fetch(self.session, 1, bad)
+        self.assertFalse(outside.exists())
+        self.run_cmd(self.ctfd.cmd_fetch, 1, "mine/orig")
+        self.assertEqual(b"v1", (self.ctfd.ROOT / "mine" / "orig" / "a.bin").read_bytes())
+
     def test_only_get_to_the_configured_host_is_ever_sent(self) -> None:
         """Only get to the configured host is ever sent."""
         self.run_cmd(self.ctfd.cmd_list, True)
