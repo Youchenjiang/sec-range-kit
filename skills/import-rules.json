@@ -10,6 +10,7 @@
       "snapshot": "Security-LabData/external-skills/ctf-skills",
       "commit": "c332c7be1b27cb64639a20124ac55ba916adef92",
       "license": "MIT",
+      "license_per_skill": true,
       "license_file": {
         "path": "LICENSE",
         "sha256": "25fb2cfc684b4f1e510e8ecf2deeeedfe9ee80ebae4c41b806baa439857a394b"

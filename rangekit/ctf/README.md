@@ -21,6 +21,8 @@ Sec\
 ├── START.md            one table: category -> folder, first move, tools, template
 ├── new-challenge.ps1   .\new-challenge.ps1 pwn babyrop  ->  pwn\babyrop\ with notes.md + template
 ├── CLAUDE.md           the layout and rules, for Claude Code
+├── tools\ctfd.py       read-only CTFd helper (list, show, fetch attachments, solves; cannot submit; token in your own ctfd.env)
+├── sage.ps1            .\sage.ps1 solve.sage  ->  SageMath in Docker, on the current folder
 ├── .claude\skills\     the ctf-* skills, loaded by Claude Code started in Sec\
 ├── cheatsheets\        every sheet, starting with 00-triage.md
 ├── reverse\ web\ pwn\ crypto\ misc\ forensic\ scenario\
@@ -32,6 +34,8 @@ Rerunning refreshes the kit, skills, START.md, CLAUDE.md, the helpers, sheets an
 .mcp.json and `CLAUDE.local.md` (put your own notes for Claude Code there) are never overwritten. `-Branch` picks another branch of the kit;
 `-DryRun` previews. Each challenge's `notes.md` uses one format (Given / Tried / Found / Next,
 status, flag) so a teammate or Claude Code can take over.
+
+In Claude Code, `/solve` runs the flow for one challenge (folder, triage, category skill, notes, write-up) and stops at "flag found, reported to you": no skill, agent or tool in the kit submits flags. With `-MultiAgent`, `/autopilot` is a dispatcher session that keeps `BOARD.md` and hands challenges to the `ctf-solver` agent. `ctf-scenario` (story-style challenges) is by star2643, see its `NOTICE.md`.
 
 The repository's own `skills/` folder is not loaded by Claude Code automatically: it looks in
 `.claude/skills/` under the folder it was started in and under your user profile.

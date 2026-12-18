@@ -19,8 +19,11 @@ ENV_PROBE = 'import os, pathlib\npathlib.Path("gitdir_seen.txt").write_text(os.e
 
 
 def git(cwd: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    # pr_tool.py pushes with "git -c core.hooksPath=scripts/hooks", which git hands to the hook as
+    # GIT_CONFIG_PARAMETERS; left in, it points every fixture repository at a hooks folder that is not there
     env = {k: v for k, v in os.environ.items()
-           if k not in ("ALLOW_DIRECT_PUSH", "PR_BODY_FILE", "CLICKRA_PR_BODY_FILE", *GIT_LOCATION_VARS)}
+           if k not in ("ALLOW_DIRECT_PUSH", "PR_BODY_FILE", "CLICKRA_PR_BODY_FILE", *GIT_LOCATION_VARS)
+           and not k.startswith("GIT_CONFIG_")}
     return subprocess.run(
         ["git", "-c", "user.name=Test", "-c", "user.email=test@example.local",
          "-c", "init.defaultBranch=main", *args],

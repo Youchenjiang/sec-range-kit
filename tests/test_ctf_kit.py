@@ -11,7 +11,8 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 from _ps_parse import HAVE_PWSH, parse_failures  # noqa: E402
 
-CTF = Path(__file__).resolve().parents[1] / "rangekit" / "ctf"
+ROOT = Path(__file__).resolve().parents[1]
+CTF = ROOT / "rangekit" / "ctf"
 SETUP_SH = CTF / "setup" / "ctf_setup.sh"
 TEMPLATES = sorted((CTF / "templates").glob("*.py"))
 BASH = shutil.which("bash")
@@ -32,7 +33,10 @@ class CtfKitTests(unittest.TestCase):
 
     @unittest.skipUnless(BASH, "bash is required")
     def test_setup_script_is_valid_bash(self) -> None:
-        res = subprocess.run([BASH, "-n", str(SETUP_SH)], capture_output=True, text=True, check=False)
+        # A relative path from the repo root works for Git Bash and for the WSL relay that Windows puts on PATH;
+        # a Windows absolute path does not survive the relay.
+        res = subprocess.run([BASH, "-n", SETUP_SH.relative_to(ROOT).as_posix()], cwd=ROOT,
+                             capture_output=True, text=True, check=False)
         self.assertEqual(0, res.returncode, res.stderr)
 
     def test_setup_script_keeps_env_assignments_working_as_root(self) -> None:
@@ -72,6 +76,27 @@ class CtfKitTests(unittest.TestCase):
                 self.assertNotIn("C:\\Users", text)
         self.assertIn("MultiAgent", (CTF / "setup" / "ctf_workspace.ps1").read_text(encoding="utf-8"))
 
+
+    def test_solve_agent_files_ship_generic_and_never_submit_flags(self) -> None:
+        workspace = CTF / "workspace"
+        files = [".claude/skills/solve/SKILL.md", ".claude/skills/autopilot/SKILL.md",
+                 ".claude/skills/ctf-scenario/SKILL.md", ".claude/skills/ctf-scenario/NOTICE.md",
+                 ".claude/agents/ctf-solver.md", "tools/ctfd.py", "ctfd.env.example", "sage.ps1"]
+        for name in files:
+            with self.subTest(file=name):
+                text = (workspace / name).read_text(encoding="utf-8")
+                self.assertNotRegex(text, r"(?i)ais3|eof\.|\b2026-12-\d\d\b|C:\\Users|wireguard")
+                self.assertNotRegex(text, r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
+        for name in files[:2] + files[4:5]:
+            self.assertRegex((workspace / name).read_text(encoding="utf-8"), r"(?i)never submit|do not submit|only the user submits")
+        compile((workspace / "tools" / "ctfd.py").read_text(encoding="utf-8"), "ctfd.py", "exec")
+
+    def test_ctfd_helper_has_no_write_path(self) -> None:
+        text = (CTF / "workspace" / "tools" / "ctfd.py").read_text(encoding="utf-8")
+        self.assertNotRegex(text, r"\.(post|put|patch|delete)\(|\"(POST|PUT|PATCH|DELETE)\"")
+        self.assertNotIn("attempt", text)
+        self.assertIn("only GET is allowed", text)
+        self.assertEqual(2, len(re.findall(r"CTFD_(?:URL|TOKEN)=", (CTF / "workspace" / "ctfd.env.example").read_text(encoding="utf-8"))))
 
 if __name__ == "__main__":
     unittest.main()

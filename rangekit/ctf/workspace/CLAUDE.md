@@ -12,6 +12,10 @@ This file is refreshed by ctf_workspace.ps1; put local notes in `CLAUDE.local.md
 - Each category folder has `_cheatsheet.md` (kit sheet plus the matching ctf skill's quick start and when-to-pivot),
   and web / pwn / crypto have a `_*.py` template. All sheets: `cheatsheets\` (start with `00-triage.md`).
 - CTF skills: `.claude\skills\ctf-*`. The full kit: the path in the last section of `START.md`.
+- `/solve` (`.claude\skills\solve`): the flow for one challenge, ending at "flag found, reported to the user". With `-MultiAgent` also
+  `/autopilot` (dispatcher: keeps `BOARD.md`, hands challenges to the `ctf-solver` agent). No skill, agent or tool here submits flags.
+- `tools\ctfd.py` (read-only CTFd helper: list, show, fetch attachments, solves; GET only, one host): copy `ctfd.env.example`
+  to `ctfd.env` and fill it in yourself; agents never write the token. Run it by hand, not in a loop.
 - `Writeups\<category>_<name>.md` is each challenge's write-up skeleton (`new-challenge.ps1` creates it).
 
 ## Where tools run (follow this; do not install duplicates)
