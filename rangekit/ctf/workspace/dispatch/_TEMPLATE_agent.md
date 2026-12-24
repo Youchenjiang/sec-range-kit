@@ -8,11 +8,16 @@ Read `AGENTS.md` in the workspace root first and follow it. This order adds the 
 - Description (verbatim): <text>
 - Files: `<category>\<challenge>\original\...` (do not modify) / Target: <host:port or URL, only this>
 
-## Known so far
-- <facts already established, with evidence paths; "none" if fresh>
-
 ## Already tried (do not repeat)
 - <approaches and why they failed>
+
+## Known so far
+
+"none" if fresh. Untested claims say "guess" in the second column.
+
+| Claim | How it was tested (evidence path) | Not tested yet |
+|---|---|---|
+| <claim> | <test, script, output> | <what is still open> |
 
 ## Your task
 - <one clear goal, for example "decode the low-band signal in recovered.wav", or "solve the challenge">

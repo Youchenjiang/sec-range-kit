@@ -13,6 +13,7 @@ exiftool x ; binwalk x ; xxd x | head            # metadata, embedded files, mag
 
 4. Pick the category sheet: [reverse](reverse.md), [pwn](pwn.md), [crypto](crypto.md), [web](web.md), [forensic](forensic.md), [misc](misc.md).
 5. No new finding for 15 minutes? Write what you tried in the challenge notes and hand it over or switch.
+   Write each claim as "claim / how it was tested / not tested yet"; an untested one is a guess.
 
 ## Asking Claude Code
 

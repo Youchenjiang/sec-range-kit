@@ -78,6 +78,24 @@ replaces an older one by name.
 - Check the clock (`Get-Date`) before writing a time; do not estimate.
 - When a flag appears, check which challenge it belongs to before recording it.
 
+## Handing over
+
+Hand over what was checked, not only the conclusion. One row per claim, all three columns filled:
+
+| Claim | How it was tested | Not tested yet |
+|---|---|---|
+| No SQL injection in the login form | sqlmap on the username field | password field, headers, other pages |
+| XOR key not found | all 1-byte keys | longer keys |
+
+- Never tested: write "guess". Do not write "certain", "the only way" or "impossible".
+- Do not shorten when passing it on: "1-byte keys failed" must not become "XOR ruled out".
+- Put failed experiments first, so nobody reruns them.
+- Before sending, let someone who did not work on it look for mistakes. If a claim changes later, send a new version.
+
+Taking over: use what was tested and has its script and output; for a partly tested claim, do only the missing part;
+treat a guess as a to-do. Many teams solved it and we say there is no way? Recheck the "ruled out" rows, weakest
+evidence first, 15 minutes each. Still nothing: someone starts over from the challenge and the verified facts only.
+
 ## Flags
 
 When you find a flag: write it into `notes.md` with the exact command or script that produced it,

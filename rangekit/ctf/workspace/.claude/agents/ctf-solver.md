@@ -18,6 +18,6 @@ Final report (short, fixed shape):
 - Flag: (if any; unsubmitted)
 - Method in one line:
 - Confirmed facts:
-- Ruled out:
+- Ruled out (each with how it was tested and what is not tested yet):
 - Suggested next step: (1-2 directions if not solved)
 - Files:

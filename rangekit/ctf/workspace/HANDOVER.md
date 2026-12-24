@@ -10,8 +10,13 @@ claim says how it was checked. Put nothing in here that you would not hand to th
 - Solved / in progress / parked, each with the owner and the file that holds the details.
 
 ## 2. Open challenges (one section each)
-- State now: what is known, with evidence paths.
 - Tried: what failed and how that was tested.
+- State now, one row per claim (untested means "guess"):
+
+  | Claim | How it was tested (evidence path) | Not tested yet |
+  |---|---|---|
+  | | | |
+
 - Next: the cheapest next check.
 
 ## 3. Sessions and helpers

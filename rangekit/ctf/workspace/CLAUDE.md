@@ -68,4 +68,7 @@ Only when the team runs more than one agent (`AGENTS.md` and `BOARD.md` exist in
 - Take every time from `Get-Date`; do not estimate. Write notes with single-quoted here-strings, because
   double quotes let PowerShell eat backticks and `$` text.
 - When a flag appears, check which challenge it belongs to before recording it.
+- Handing over: one table row per claim, "claim | how it was tested | not tested yet". Untested means "guess"; never
+  shorten "1-byte keys failed" to "XOR ruled out". Taking over: do only the part that was not tested.
+- Many teams solved it and we say there is no way: recheck the "ruled out" rows, weakest evidence first.
 - Give the user a command once, complete and checked beforehand; do not ask them to rerun things.
