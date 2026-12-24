@@ -12,7 +12,8 @@
 ---
 
 ## 📋 Current Active Tasks
-- Initial project setup completed with archetype 'sec-research'.
+- CTF toolkit: design in `docs/adr/0002-ctf-toolkit-layout.md`; container test steps and known pitfalls in `rangekit/ctf/setup/README.md`.
+- `kali.ps1` and the IDA / Burp MCP setup: record real event-laptop results when someone reports them.
 
 ---
 

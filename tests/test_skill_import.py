@@ -473,6 +473,15 @@ class ApplyTests(unittest.TestCase):
         self.assertFalse(stale.exists())
         self.assertIn("pruned", stdout)
 
+    def test_per_skill_license_is_written_and_survives_a_rerun(self):
+        rules = json.loads(self.case.rules_path.read_text(encoding="utf-8"))
+        rules["sources"][0]["license_per_skill"] = True
+        self.case.write_rules(rules)
+        for _ in range(2):
+            code, _, stderr = self.case.apply()
+            self.assertEqual(code, 0, stderr)
+            self.assertTrue((self.case.skills / "alpha" / "LICENSE").is_file())
+
     def test_apply_drops_a_deselected_skill_directory(self):
         self.case.apply()
         self.assertTrue((self.case.skills / "epsilon").is_dir())
