@@ -30,6 +30,8 @@ Run `curl -si` on **every** URL you come across in the first round (links, redir
 | `pickle`, `unserialize`, `ObjectInputStream` | deserialization gadget |
 | JWT | `alg: none`, weak secret (`hashcat -m 16500`), `kid` injection |
 | Flask `session` cookie | `flask-unsign --decode --cookie '<c>'`, `--unsign --wordlist` |
+| Starlette / FastAPI `session` cookie (looks the same as Flask) | `rangekit/ctf/helpers/session_key.py` tries both formats |
+| SSO login (OIDC, Keycloak), roles, wallet or shop | `web-identity.md`: claim mapping, Keycloak checks, race test |
 | Node / JSON merge | prototype pollution: `{"__proto__": {"admin": true}}` |
 
 ## Tools
