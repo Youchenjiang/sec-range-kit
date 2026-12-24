@@ -600,6 +600,17 @@ def _entry_import_file(
     )
 
 
+def _skill_license_file(plan: SourcePlan) -> ImportFile | None:
+    """The pinned repository license, copied into each skill when the rule demands it."""
+    spec = plan.spec
+    if plan.repo is None or not (spec.get("license_per_skill") and spec.get("license_file")):
+        return None
+    rel = spec["license_file"]["path"]
+    sha = upstream_tree(plan.repo, spec["commit"]).get(rel)
+    # a license missing at the pin is reported by check_license_pin
+    return ImportFile(rel=rel, upstream_sha=sha, blob_sha=sha) if sha else None
+
+
 def destination_files(plan: SourcePlan) -> dict[str, dict[str, ImportFile]]:
     """``{skill name: {relative path: ImportFile}}`` — what the rules require on disk."""
     spec = plan.spec
@@ -607,9 +618,10 @@ def destination_files(plan: SourcePlan) -> dict[str, dict[str, ImportFile]]:
     entry_name = normalize.get("entry_name", DEFAULT_ENTRY)
     if plan.repo:
         read_blobs(plan.repo, [s.files[s.entry] for s in plan.skills.values() if s.entry and s.entry in s.files])
+    licence = _skill_license_file(plan)
     out: dict[str, dict[str, ImportFile]] = {}
     for skill in plan.skills.values():
-        files: dict[str, ImportFile] = {}
+        files: dict[str, ImportFile] = {licence.rel: licence} if licence else {}
         for rel in sorted(skill.files):
             sha = skill.files[rel]
             if skill.entry and rel == skill.entry:
