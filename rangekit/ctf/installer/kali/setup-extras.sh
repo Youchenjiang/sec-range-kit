@@ -241,7 +241,7 @@ step hexstrike inst_hexstrike
 # ---------------------------------------------------------------- 13. Docker 映像檔（Docker Desktop 尚未就緒時跳過，之後重跑本腳本或 up.sh 即可）
 inst_docker_images() {
   timeout 20 docker info >/dev/null 2>&1 || { echo "Docker 尚未就緒"; return 1; }
-  local rc=0 img i
+  local rc=0 img
   for img in ubuntu:18.04 ubuntu:20.04 ubuntu:22.04 ubuntu:24.04 sagemath/sagemath:latest; do
     for _ in $(seq 1 20); do docker pull -q "$img" && break; sleep 3; done
     docker image inspect "$img" >/dev/null 2>&1 || { echo "拉不到 $img"; rc=1; }

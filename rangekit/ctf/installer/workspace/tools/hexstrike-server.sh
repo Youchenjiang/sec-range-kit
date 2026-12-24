@@ -14,9 +14,9 @@ case "${1:-start}" in
     HEXSTRIKE_PORT="$PORT" setsid nohup "$PY" -c \
       "import hexstrike_server as h; h.app.run(host='127.0.0.1', port=h.API_PORT, debug=False)" \
       >>"$LOG" 2>&1 </dev/null &
-    for i in $(seq 1 90); do up && { echo "started on :$PORT (log: $LOG)" >&2; exit 0; }; sleep 1; done
+    for _ in $(seq 1 90); do up && { echo "started on :$PORT (log: $LOG)" >&2; exit 0; }; sleep 1; done
     echo "server did not come up, see $LOG" >&2; exit 1 ;;
-  stop)   pkill -f "import hexstrike_server as h" && echo stopped >&2 || echo "not running" >&2 ;;
-  status) up && echo "running on :$PORT" || { echo "not running"; exit 1; } ;;
+  stop)   if pkill -f "import hexstrike_server as h"; then echo stopped >&2; else echo "not running" >&2; fi ;;
+  status) if up; then echo "running on :$PORT"; else echo "not running"; exit 1; fi ;;
   *) echo "usage: $0 start|stop|status" >&2; exit 1 ;;
 esac

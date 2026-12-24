@@ -114,7 +114,7 @@ class InstallerSourceTests(unittest.TestCase):
 
     def test_build_script_is_ascii(self) -> None:
         """build script is ascii."""
-        BUILD.read_text(encoding="ascii")
+        self.assertTrue(BUILD.read_bytes().isascii())
 
 
 @unittest.skipUnless(WINDOWS_PS, "the build script runs on Windows PowerShell")

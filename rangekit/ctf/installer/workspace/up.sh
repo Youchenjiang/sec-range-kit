@@ -4,7 +4,7 @@
 #   ./up.sh status    只檢查
 #   ./up.sh stop      停掉 HexStrike
 # Windows 的桌面啟動器會呼叫它，然後用 VS Code 開啟這個資料夾。
-cd "$(dirname "$(readlink -f "$0")")"
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
 DD='C:\Program Files\Docker\Docker\Docker Desktop.exe'
 PS=/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe
 case "${1:-}" in
@@ -24,7 +24,7 @@ if [[ -e "/mnt/c/Program Files/Docker/Docker/Docker Desktop.exe" ]]; then
   else
     "$PS" -NoProfile -Command "Start-Process '$DD'" >/dev/null 2>&1 || echo "      無法從 WSL 啟動，請手動開啟 Docker Desktop"
     printf "      等待引擎啟動（最多 3 分鐘，沒有 Docker 也可以先解題）"
-    for i in $(seq 1 36); do command -v docker >/dev/null 2>&1 && timeout 5 docker info >/dev/null 2>&1 && break; printf "."; sleep 5; done; echo
+    for _ in $(seq 1 36); do command -v docker >/dev/null 2>&1 && timeout 5 docker info >/dev/null 2>&1 && break; printf "."; sleep 5; done; echo
   fi
 fi
 if [[ -x "$HOME/hexstrike-ai/hexstrike-env/bin/python3" ]]; then
