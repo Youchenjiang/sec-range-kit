@@ -10,11 +10,19 @@
 > - **sec-compendium**: 📚 teaching material (courses, study groups, playbooks, exams)
 > - **sec-range-kit**: 🛠️ battle-tested tooling you clone and use on game day
 
-## Status
+## Start here
 
-Initial scaffold. Tooling is being migrated from sec-compendium, starting with the HITCON 2026 range toolchain.
+| Situation | Entry point |
+|---|---|
+| Jeopardy CTF: prepare laptops, create the solving folder | [`rangekit/ctf/`](rangekit/ctf/README.md), then its [checklist](rangekit/ctf/CHECKLIST.zh-TW.md) |
+| Forensics: E01, AD1, triage bundles, auditd | [`rangekit/dfir/`](rangekit/dfir/README.md) |
+| Drive a Windows analysis VM: set up, collect, run scenarios | [`rangekit/vm/`](rangekit/vm/README.md) |
+| Several people or agents on one case | [`rangekit/collab/`](rangekit/collab/README.md) |
+| Connect tools to an agent over MCP | [`rangekit/mcp/`](rangekit/mcp/README.md) |
+| Technique references for an agent | [`skills/`](skills/) |
+| Change the CTF installers and test them | [`rangekit/ctf/setup/`](rangekit/ctf/setup/README.md) |
 
-## Planned layout
+## Layout
 
 ```text
 sec-range-kit/
@@ -26,8 +34,7 @@ sec-range-kit/
 │   ├── collab/      # Multi-session collaboration bus for team play
 │   └── mcp/         # MCP bridges and the server registry
 ├── skills/      # Agent skills (with upstream source and license manifest)
-├── playbooks/   # Reusable game-day templates (role split SOP, daily decision cards)
-├── docs/        # ADRs and per-event retrospectives
+├── docs/        # Architecture decision records
 ├── tools/       # Repository governance (commit lint, PR tool, release checks)
 └── tests/
 ```
@@ -36,10 +43,9 @@ sec-range-kit/
 
 The kit improves with every event instead of being copied per event.
 
-1. **Before an event**: clone the repo and branch `event/<year>-<name>` from `main` (e.g. `event/2026-hitcon`). Event branches push without a PR body; commit lint and tests still run.
-2. **During the event**: work freely on the event branch. Case data, evidence and notes stay **outside** the repository; point the tools at them with environment variables (see `.env.example` once tools land).
-3. **After the event**: open PRs that bring only reusable improvements back to `main` (bug fixes, new tools, better templates). Event-only hacks stay on the branch.
-4. **Release**: tag `main` after the merge, e.g. `v2026-hitcon`, and add a retrospective under `docs/retros/`.
+1. **Before an event**: use `main`. There is no branch per event.
+2. **During the event**: do not edit the kit. Challenges, evidence, notes and write-ups stay **outside** the repository, in the event's own folder.
+3. **After the event**: open PRs that bring reusable improvements to `main` (bug fixes, new tools, better templates). Event-only hacks stay in the event folder.
 
 Teachable lessons from an event go to sec-compendium as course material.
 
