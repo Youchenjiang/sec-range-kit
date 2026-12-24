@@ -49,7 +49,7 @@ The repository's own `skills/` folder is not loaded by Claude Code automatically
 | Preview | `bash rangekit/ctf/setup/ctf_setup.sh --dry-run` |
 | Windows host (GUI tools) | `powershell -NoProfile -ExecutionPolicy Bypass -File rangekit\ctf\setup\ctf_windows_gui.ps1` |
 
-- Linux: apt packages one by one (a name the distribution lacks is skipped and listed at the end), Python
+- Linux: apt packages in one batch per category (a name the distribution lacks is skipped and listed at the end), Python
   tools in `~/ctf-venv` (`source ~/ctf-venv/bin/activate`), Ruby gems with `--user-install`, git checkouts
   in `~/ctf-tools`. Rerunning skips what is installed; exit 3 means something did not install.
 - Windows: Git, Python, Java 21, Burp Suite Community, Wireshark, 7-Zip, HxD and VS Code via winget;
