@@ -73,4 +73,5 @@ Only when the team runs more than one agent (`AGENTS.md` and `BOARD.md` exist in
 - Many teams solved it and we say there is no way: recheck the "ruled out" rows, weakest evidence first.
 - A target with limited starts or a long cooldown: ask the user before each use, test the complete script against a
   local or fake server first, and log every use (time, who, result, attempts left) in `notes.md`.
+- An announcement or hint about your challenge: write "so we change ..." in `notes.md`, then act on it.
 - Give the user a command once, complete and checked beforehand; do not ask them to rerun things.

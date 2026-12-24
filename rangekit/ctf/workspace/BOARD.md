@@ -23,6 +23,14 @@ One owner or a limit for each. Ask the owner before using one.
 | Burp | |
 | Heavy Kali jobs | one at a time, announced in `notes.md` |
 
+## Announcements
+
+One line for each announcement, hint or rule change. "So we change" must not stay empty; write "nothing, because ..." if so.
+
+| Time | What it says | So we change | Who | Done |
+|---|---|---|---|---|
+| | | | | |
+
 ## Agent limits (fill in before the event)
 
 Test each agent once on harmless input and record what it cannot do. Write the result into its work orders.
