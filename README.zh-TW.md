@@ -10,11 +10,19 @@
 > - **sec-compendium**：📚 教材（課程、讀書會、playbooks、試卷）
 > - **sec-range-kit**：🛠️ 比賽當天 clone 下來就能用、經過實戰驗證的工具
 
-## 目前狀態
+## 從這裡開始
 
-初始骨架。工具正從 sec-compendium 搬過來，第一批是 HITCON 2026 靶場的工具鏈。
+| 情境 | 入口 |
+|---|---|
+| 解題賽（Jeopardy CTF）：備妥筆電、建立解題資料夾 | [`rangekit/ctf/`](rangekit/ctf/README.md)，再照[檢查清單](rangekit/ctf/CHECKLIST.zh-TW.md)做 |
+| 鑑識：E01、AD1、triage 收集包、auditd | [`rangekit/dfir/`](rangekit/dfir/README.md) |
+| 操作 Windows 分析 VM：建置、蒐證、跑情境 | [`rangekit/vm/`](rangekit/vm/README.md) |
+| 多人或多個 AI 處理同一個案例 | [`rangekit/collab/`](rangekit/collab/README.md) |
+| 用 MCP 把工具接給 AI | [`rangekit/mcp/`](rangekit/mcp/README.md) |
+| 給 AI 查的技術參考 | [`skills/`](skills/) |
+| 修改並測試 CTF 安裝腳本 | [`rangekit/ctf/setup/`](rangekit/ctf/setup/README.md) |
 
-## 規劃中的目錄
+## 目錄
 
 ```text
 sec-range-kit/
@@ -26,8 +34,7 @@ sec-range-kit/
 │   ├── collab/      # 團隊多 session 協作通訊
 │   └── mcp/         # MCP bridge 與伺服器註冊表
 ├── skills/      # Agent skills（附上游來源與授權清單）
-├── playbooks/   # 可重用的作戰範本（分工 SOP、逐日決策卡）
-├── docs/        # ADR 與每場比賽的回顧
+├── docs/        # 架構決策紀錄（ADR）
 ├── tools/       # 倉庫治理（commit lint、PR 工具、release 檢查）
 └── tests/
 ```
@@ -36,10 +43,9 @@ sec-range-kit/
 
 每場比賽都讓工具包變強，而不是每場複製一份。
 
-1. **賽前**：clone 本倉庫，從 `main` 開 `event/<年份>-<比賽名>` 分支（例如 `event/2026-hitcon`）。比賽分支推送時不需要 PR 說明，commit lint 和測試照跑。
-2. **賽中**：在比賽分支上自由修改。案例、證據、筆記一律放在**倉庫外**，用環境變數讓工具指過去（工具搬進來後會附 `.env.example`）。
-3. **賽後**：只把可重用的改進開 PR 合回 `main`（修 bug、新工具、更好的範本）；只對該場有效的臨時改法留在分支。
-4. **發版**：合併後在 `main` 打 tag，例如 `v2026-hitcon`，並在 `docs/retros/` 寫一份回顧。
+1. **賽前**：直接用 `main`，不為每場比賽開分支。
+2. **賽中**：不修改工具包。題目、證據、筆記和 write-up 一律放在**倉庫外**該場比賽自己的資料夾。
+3. **賽後**：把可重用的改進開 PR 合回 `main`（修 bug、新工具、更好的範本）；只對該場有效的臨時改法留在比賽資料夾。
 
 比賽中值得教的內容，整理成教材放到 sec-compendium。
 
