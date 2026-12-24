@@ -35,3 +35,4 @@ ADR 能達到以下效益：
 | :--- | :--- | :--- | :--- | :--- |
 | **[ADR-0001](0001-record-architecture-decisions.md)** | 採用 ADR 記錄架構決策與方案優缺點 | **已採納** | 專案初始化 | 規範未來重大架構與技術選型必須具備多方案優缺點對比與 Trade-off 紀錄。 |
 | **[ADR-0002](0002-ctf-toolkit-layout.md)** | 以安裝腳本與可重建的工作區提供 CTF 工具包 | **提議中** | PR #10 | 賽前可驗證、賽後可重建；不含賽事內容與憑證，重跑不覆蓋使用者檔案。 |
+| **[ADR-0003](0003-teammate-installer-placement.md)** | 隊員安裝包放在 rangekit/ctf/installer，技能與範本只留一份 | **提議中** | 2026-12-18 | 賽事資料留在 repo 外、建置時帶入；技能／write-up 範本／ctfd.py 建置時取自 kit；不含 portfwd。 |

@@ -70,3 +70,21 @@ challenge folder and ask for a script that prints the flag, then run and check i
 
 Forensic challenges can also use the DFIR parsers in `rangekit/dfir/` and the Windows collectors in
 `rangekit/vm/collect/`.
+
+## Teammate installer (Windows -> WSL2 + Kali + Claude Code)
+
+[installer/](installer/README.md) turns a plain Windows PC into a solving machine for someone who has never set one up:
+`preflight.bat` checks the PC, `install.bat` installs WSL2 + Kali, the core tools, Claude Code and a ready workspace in
+10-20 minutes (resumable, idempotent), `install-extras.bat` adds the heavy optional tools. A beginner follows
+[installer/docs/manual.zh-TW.md](installer/docs/manual.zh-TW.md) (a generic template with `<<FILL: ...>>` fields) to install,
+start, claim a challenge, run `./new.sh`, ask for `/solve` and record a flag (`./flag.sh` only records; a person submits).
+
+Build the zip for your team with one command; an event's own manual, rules and info page are injected from a folder
+outside the repository, and the build scans for secrets and personal paths before it writes anything:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File rangekit\ctf\installer\build-teammate-kit.ps1 [-EventDir <folder outside the repo>]
+```
+
+Never tested on a fresh PC: enabling WSL + reboot + resume, Docker Desktop and VS Code installation, the Claude Code
+extension inside WSL, the full optional tier. The list is in [installer/README.md](installer/README.md#not-verified-on-a-fresh-pc).
