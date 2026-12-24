@@ -18,6 +18,7 @@ One owner or a limit for each. Ask the owner before using one.
 | Resource | Owner or limit |
 |---|---|
 | Platform instance quota | |
+| Limited remote attempts (challenge, left, who decides) | |
 | IDA | |
 | Burp | |
 | Heavy Kali jobs | one at a time, announced in `notes.md` |

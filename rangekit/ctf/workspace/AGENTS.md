@@ -96,6 +96,12 @@ Taking over: use what was tested and has its script and output; for a partly tes
 treat a guess as a to-do. Many teams solved it and we say there is no way? Recheck the "ruled out" rows, weakest
 evidence first, 15 minutes each. Still nothing: someone starts over from the challenge and the verified facts only.
 
+## Limited attempts
+
+- A target with a limited number of starts, submissions or a long cooldown: one named person decides when to use one.
+  First run the complete script, login and proof of work included, against a local or fake server.
+  Log every use: time, who, result, attempts left.
+
 ## Flags
 
 When you find a flag: write it into `notes.md` with the exact command or script that produced it,

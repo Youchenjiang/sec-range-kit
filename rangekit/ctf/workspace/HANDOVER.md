@@ -17,6 +17,7 @@ claim says how it was checked. Put nothing in here that you would not hand to th
   |---|---|---|
   | | | |
 
+- Remote attempts left, if they are limited, and who decides.
 - Next: the cheapest next check.
 
 ## 3. Sessions and helpers
