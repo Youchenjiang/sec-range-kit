@@ -1,0 +1,87 @@
+"""The write-up builder draws chains, embeds images and refuses unfinished or unsafe input."""
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from rangekit.ctf.helpers import writeup_pdf  # noqa: E402
+
+TEMPLATE = ROOT / "rangekit" / "ctf" / "templates" / "writeup"
+HAS_MARKDOWN = importlib.util.find_spec("markdown_it") is not None
+
+
+class FolderCase(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name) / "doc"
+        self.folder.mkdir()
+
+
+class PartsTests(FolderCase):
+    def test_chain_numbers_and_escapes_the_steps(self) -> None:
+        drawn = writeup_pdf.chain("one | <script>\ntwo | b\nthree | c\nfour | d\n")
+        self.assertEqual(4, drawn.count('class="step'))
+        self.assertIn("repeat(4,1fr)", drawn)
+        self.assertIn("&lt;script&gt;", drawn)
+        self.assertNotIn("<script>", drawn)
+
+    def test_figure_is_embedded_with_width_and_caption(self) -> None:
+        (self.folder / "a.png").write_bytes(b"x")
+        drawn = writeup_pdf.figure(self.folder, "a.png", "60|board")
+        self.assertIn("width:60%", drawn)
+        self.assertIn("data:image/png;base64,eA==", drawn)
+        self.assertIn("<figcaption>board</figcaption>", drawn)
+
+    def test_figure_refuses_outside_and_missing_files(self) -> None:
+        (self.folder.parent / "b.png").write_bytes(b"x")
+        for source in ("../b.png", "none.png"):
+            with self.subTest(source=source), self.assertRaises(ValueError):
+                writeup_pdf.figure(self.folder, source, "")
+
+    def test_overview_leaves_out_empty_columns(self) -> None:
+        table = writeup_pdf.overview([{"title": "a<b", "points": 0}], 3)
+        self.assertIn('<a href="#q3">a&lt;b</a>', table)
+        self.assertIn("分數", table)
+        self.assertNotIn("成績", table)
+
+
+@unittest.skipUnless(HAS_MARKDOWN, "needs markdown-it-py")
+class BuildTests(FolderCase):
+    def page(self, text: str) -> str:
+        (self.folder / "x.md").write_text(text, encoding="utf-8")
+        config = {"title": "T", "sections": [{"title": "S", "items": [{"title": "X", "file": "x.md"}]}]}
+        return writeup_pdf.build(config, self.folder)
+
+    def test_template_builds(self) -> None:
+        config = json.loads((TEMPLATE / "writeup.json").read_text(encoding="utf-8"))
+        page = writeup_pdf.build(config, TEMPLATE)
+        self.assertEqual(1, page.count('class="chain"'))
+        self.assertIn('href="#q1"', page)
+        self.assertIn('id="q1"', page)
+
+    def test_image_names_with_spaces_or_chinese_are_found(self) -> None:
+        for name in ("my board.png", "截圖.png"):
+            with self.subTest(name=name):
+                (self.folder / name).write_bytes(b"x")
+                self.assertIn("data:image/png;base64,eA==", self.page(f"![board](<{name}>)\n"))
+
+    def test_payloads_stay_text(self) -> None:
+        page = self.page("<script>alert(1)</script>\n\n```html\n<img src=x onerror=alert(1)>\n```\n")
+        self.assertNotIn("<script", page)
+        self.assertNotIn("<img", page)
+
+    def test_unfinished_text_is_refused(self) -> None:
+        for text in ("待補", "TODO: flag", "<<FILL: name>>"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "x.md"):
+                self.page(text)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,21 @@
+{
+  "title": "比賽名稱 Write-up：隊名",
+  "output": "writeup",
+  "max_mb": 10,
+  "sections": [
+    {
+      "title": "解題總覽",
+      "items": [
+        {
+          "file": "example.md",
+          "title": "範例題目",
+          "point": "一行說完關鍵弱點",
+          "category": "web",
+          "points": 100,
+          "solver": "隊員 A"
+        }
+      ]
+    }
+  ],
+  "notes": ["需要說明的事，例如由誰的帳號代為提交。沒有就刪掉這行。"]
+}
