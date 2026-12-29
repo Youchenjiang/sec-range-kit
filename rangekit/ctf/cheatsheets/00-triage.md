@@ -19,3 +19,5 @@ exiftool x ; binwalk x ; xxd x | head            # metadata, embedded files, mag
 - Give it the challenge folder and the exact goal: "find the flag in ./chall; notes in notes.md".
 - The `ctf-*` skills in `skills/` hold per-category techniques (ctf-pwn, ctf-crypto, ctf-web, ctf-reverse, ctf-forensics, ctf-misc, ctf-osint).
 - Ask for a script that prints the flag, then run it yourself and check the output.
+
+Remote hangs or drops, or the script works only locally? See [remote](remote.md) before changing the script.

@@ -39,6 +39,10 @@ for c in flag: s.add(c >= 0x20, c < 0x7f)
 if s.check() == sat: print(bytes(s.model()[c].as_long() for c in flag))
 ```
 
+- Only input/output samples of a word function, no code: start with bit 0. Carries cannot reach it, so `+` and `-`
+  act as XOR and `*` as AND, and the bit-0 formula shows which variables belong together. Then fit the upper bits
+  one at a time. Try both polarities of the skeleton: an odd constant XORed on the outside flips bit 0, and a solver
+  that assumes one polarity works on some instances and fails on others.
 - XOR with a repeating key, ROT/Caesar, base64 with a custom alphabet: copy the table out of the binary.
 - Anti-debug (`ptrace(PTRACE_TRACEME)`, `IsDebuggerPresent`): patch the jump in Ghidra or `set $rax=0` after the call.
 - angr when the path is long but the check is pure computation (install it in the venv only when needed: `pip install angr`).
