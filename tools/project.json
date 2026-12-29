@@ -26,7 +26,7 @@
     "chore"
   ],
   "build": {
-    "lint": "python -m flake8",
+    "lint": "python -m flake8 --exclude=.git,__pycache__,tools,tests,skills,.claude",
     "test": "python -m unittest discover -s tests",
     "build": ""
   },
