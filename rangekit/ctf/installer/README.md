@@ -61,6 +61,28 @@ build-teammate-kit.ps1 -EventDir D:\ctf\myevent    # EVENT-INFO.md, TEAM-RULES.m
 
 Logs: `C:\ProgramData\ctf-kit\logs\install.log`, Kali `/var/log/ctf-install.log`, per-step `/tmp/ctf-step-<step>.log`. Force a Kali step again: delete `/var/lib/ctf-install/<step>.done` and re-run.
 
+## Test a change
+
+For people who change the installer. The unit tests parse the scripts and run the real build, but they never install
+anything. To test an install, use a throwaway WSL distribution so your own `kali-linux` is left alone:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File rangekit\ctf\installer\build-teammate-kit.ps1
+```
+
+Extract `dist\ctf-teammate-kit.zip` into a folder whose path has spaces and non-ASCII characters, then run in that folder:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 -DistroName ctfkit-test -KaliUser tester -WorkspaceName ws-test -SkipVSCode -NoDocker -SkipPassword -Yes
+```
+
+- The core tier takes several minutes and needs the network. It should end with `OK=9  FAIL=0`.
+- Run the same command again: every Kali step except the last check should say `SKIP`.
+- Then try the workspace inside the distribution: `./new.sh`, `./flag.sh`, `./pack.sh`, `./start.sh --core`.
+- The install also writes to Windows. Remove all three when done: the distribution (`wsl --unregister ctfkit-test`),
+  the folder `C:\ProgramData\ctf-kit` and the desktop shortcut. Do this only if the folder and shortcut were not there
+  before, or you will remove your own installation.
+- This does not test enabling WSL, the reboot and resume, Docker Desktop, VS Code or the launcher.
 ## Not verified on a fresh PC
 
 The paths below have never been run on a machine that did not already have the tools. Treat them as untested:
