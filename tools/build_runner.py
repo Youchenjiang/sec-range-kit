@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Execute build, test, and lint commands defined in tools/project.json."""
 
+import importlib.util
 import json
 import os
 import subprocess
@@ -18,6 +19,20 @@ def find_project_json(start_dir=None):
         if p_root.is_file():
             return p_root
     return None
+
+
+# Directories the lint stage does not look at; the same names CI excludes from flake8, plus caches and worktrees.
+LINT_SKIP_DIRS = {".git", ".claude", "__pycache__", "tools", "tests", "skills", "node_modules", ".venv", "venv"}
+
+
+def has_lintable_python(root):
+    """True when there is a .py file anywhere outside LINT_SKIP_DIRS (a root setup.py does not count)."""
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in LINT_SKIP_DIRS]
+        at_root = Path(dirpath) == Path(root)
+        if any(f.endswith(".py") and not (at_root and f == "setup.py") for f in filenames):
+            return True
+    return False
 
 
 def should_skip_command(cmd, project_root):
@@ -41,11 +56,9 @@ def should_skip_command(cmd, project_root):
         if not (root / "tests").is_dir() and not (root / "test").is_dir():
             return True, "tests directory not found"
 
-    # Python flake8 lint: skip if no python files exist outside tools/
-    if "flake8" in cmd_lower:
-        py_files = [f for f in root.glob("*.py") if f.name != "setup.py"]
-        if not py_files and not (root / "src").is_dir():
-            return True, "no python source files found"
+    # Python flake8 lint: skip only if there is no python outside the excluded directories
+    if "flake8" in cmd_lower and not has_lintable_python(root):
+        return True, "no python source files found"
 
     return False, ""
 
@@ -59,6 +72,14 @@ def run_stage(stage_name, cmd, project_root):
     if skip:
         print(f"[build_runner] {stage_name}: skipped ({reason})")
         return True
+
+    if "flake8" in cmd.lower() and importlib.util.find_spec("flake8") is None:
+        print(
+            f"[build_runner] ERROR: {stage_name} needs flake8, which this python does not have. "
+            "Install it with: python -m pip install flake8",
+            file=sys.stderr,
+        )
+        return False
 
     print(f"[build_runner] {stage_name}: executing '{cmd}'...")
     # The local gate skips tests marked @slow (tests/_slow.py); CI runs them. A caller can
