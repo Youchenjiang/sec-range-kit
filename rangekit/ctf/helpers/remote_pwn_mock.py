@@ -11,6 +11,7 @@ that a "quiet gap means done, send now" client mis-handles (the whole reason the
 for the actual next keyword instead). 'url' fetches the URL you give it, then drops into a shell with
 the file at /tmp/exploit, mirroring the real "give me your exploit url" infra. Standard library only.
 """
+
 from __future__ import annotations
 import hashlib
 import os
@@ -33,7 +34,9 @@ def _recvline(conn: socket.socket) -> str:
 
 
 def serve(conn: socket.socket, variant: str) -> None:
-    send = lambda s: conn.sendall(s.encode())
+    def send(s):
+        conn.sendall(s.encode())
+
     send(f"[+] Prefix: {PREFIX}\n[!] Your Answer : ")
     ans = _recvline(conn)
     if not hashlib.sha256((PREFIX + ans).encode()).hexdigest().startswith("0" * ZEROS):
@@ -54,6 +57,7 @@ def serve(conn: socket.socket, variant: str) -> None:
         url = _recvline(conn)
         try:
             import urllib.request
+
             data = urllib.request.urlopen(url, timeout=15).read()
         except Exception as e:  # noqa: BLE001
             send(f"\n[-] download failed: {e}\n")
@@ -121,7 +125,6 @@ def self_test() -> int:
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
     port = srv.getsockname()[1]
-    result = {}
 
     def _server():
         c, _ = srv.accept()
