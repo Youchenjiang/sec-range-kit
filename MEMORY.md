@@ -21,6 +21,9 @@
 - **Project**: sec-range-kit
 - **Archetype**: sec-research (Security Research / PoC)
 - **Features**: git-worktree
+- **Kit content stays generic**: no event data, credentials, organizer hosts or teammate details in `rangekit/ctf/`; event material lives in a separate private repo (`tests/test_ctf_kit.py` greps the kit for event names, dates and user paths).
+- **Multi-agent files**: `ctf_workspace.ps1 -MultiAgent` overwrites `AGENTS.md` and the `dispatch/` templates, but copies `BOARD.md` and `HANDOVER.md` only when missing, so an edited board survives a rerun.
+- **Windows host**: `python` on PATH can be the Microsoft Store stub (exit 49); use the real interpreter by full path. PS 5.1 strips double quotes from native arguments, so put JSON or shell one-liners in a file; write commit messages with `git commit -F <file>`.
 
 ---
 

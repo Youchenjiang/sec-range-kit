@@ -42,3 +42,21 @@ if s.check() == sat: print(bytes(s.model()[c].as_long() for c in flag))
 - XOR with a repeating key, ROT/Caesar, base64 with a custom alphabet: copy the table out of the binary.
 - Anti-debug (`ptrace(PTRACE_TRACEME)`, `IsDebuggerPresent`): patch the jump in Ghidra or `set $rax=0` after the call.
 - angr when the path is long but the check is pure computation (install it in the venv only when needed: `pip install angr`).
+
+## Simplifying an obfuscated expression or netlist (MBA)
+
+When the answer must fit an operator budget:
+
+- **Read the budget first.** Split it into top level + repeated parts + leftovers, then count what one part can hold.
+  A part over `n` variables needs `n-1` binary operators if each variable appears once (read-once). `2n-1` points to
+  two read-once formulas over the same variables joined by one operator.
+- **Simulate bit-parallel.** Feed random words through the netlist, one sample vector per net. Equal signatures mean
+  the same function (merge them); flipping one input shows which nets depend on it.
+- **Get each part's truth table** by driving its inputs with all-0 / all-ones words, after checking it is bitwise.
+- **No disjoint decomposition does not mean the formula is big.** Two read-once formulas over the same variables
+  usually cannot be split. Enumerate all read-once functions into a table and look up `f = A op B`
+  (`B = f^A` for XOR; for AND / OR scan the supersets / subsets of `f`). For 8 variables with `& | ^` the table has
+  tens of millions of entries and several GB: build it before connecting to a timed service.
+- **Do not count on exact synthesis** (SAT / z3) or budgeted top-down search for 8 variables and about 14 operators:
+  the time grows several-fold per extra operator.
+- **Verify before sending:** evaluate your expression and the original on fresh random inputs.
