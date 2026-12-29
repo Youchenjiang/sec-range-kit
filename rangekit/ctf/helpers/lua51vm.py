@@ -20,6 +20,9 @@ import math
 import struct
 import sys
 
+_PC_RANGE = "pc out of range"
+_BAD_UPVALUE = "bad upvalue index"
+
 OPN = (
     "MOVE LOADK LOADBOOL LOADNIL GETUPVAL GETGLOBAL GETTABLE SETGLOBAL SETUPVAL SETTABLE "
     "NEWTABLE SELF ADD SUB MUL DIV MOD POW UNM NOT LEN CONCAT JMP EQ LT LE TEST TESTSET CALL "
@@ -116,77 +119,86 @@ def decode_ins(c, key=None):
     )
 
 
+class _Reader:
+    """Sequential little-endian reader over a Lua 5.1 chunk."""
+
+    def __init__(self, data, pos=0):
+        self.d = data
+        self.pos = pos
+        self.count = 0
+
+    def u8(self):
+        v = self.d[self.pos]
+        self.pos += 1
+        return v
+
+    def u32(self):
+        v = struct.unpack_from("<I", self.d, self.pos)[0]
+        self.pos += 4
+        return v
+
+    def u64(self):
+        v = struct.unpack_from("<Q", self.d, self.pos)[0]
+        self.pos += 8
+        return v
+
+    def f64(self):
+        v = struct.unpack_from("<d", self.d, self.pos)[0]
+        self.pos += 8
+        return v
+
+    def s(self):
+        n = self.u64()
+        if n == 0:
+            return None
+        v = self.d[self.pos : self.pos + n - 1].decode("latin-1")
+        self.pos += n
+        return v
+
+    def constant(self):
+        kind = self.u8()
+        if kind == 0:
+            return None
+        if kind == 1:
+            return bool(self.u8())
+        if kind == 3:
+            return self.f64()
+        if kind == 4:
+            return self.s()
+        raise ValueError(f"constant type {kind}")
+
+    def proto(self):
+        p = Proto()
+        p.pid = self.count
+        self.count += 1
+        p.src = self.s()
+        p.ld = self.u32()
+        p.lld = self.u32()
+        p.nups = self.u8()
+        p.np = self.u8()
+        p.va = self.u8()
+        p.ms = self.u8()
+        p.raw = [self.u32() for _ in range(self.u32())]
+        p.code = [decode_ins(c) for c in p.raw]
+        p.k = [self.constant() for _ in range(self.u32())]
+        p.p = [self.proto() for _ in range(self.u32())]
+        for _ in range(self.u32()):
+            self.u32()  # lineinfo
+        for _ in range(self.u32()):
+            self.s()
+            self.u32()
+            self.u32()  # locvars
+        p.upn = [self.s() for _ in range(self.u32())]
+        return p
+
+
 def parse_chunk(d):
     if d[:12] != LUA_HDR:
         raise ValueError(f"not a stock Lua 5.1 chunk header: {d[:12].hex()}")
-    pos = [12]
-
-    def u8():
-        v = d[pos[0]]
-        pos[0] += 1
-        return v
-
-    def u32():
-        v = struct.unpack_from("<I", d, pos[0])[0]
-        pos[0] += 4
-        return v
-
-    def u64():
-        v = struct.unpack_from("<Q", d, pos[0])[0]
-        pos[0] += 8
-        return v
-
-    def s():
-        n = u64()
-        if n == 0:
-            return None
-        v = d[pos[0] : pos[0] + n - 1].decode("latin-1")
-        pos[0] += n
-        return v
-
-    counter = [0]
-
-    def func():
-        p = Proto()
-        p.pid = counter[0]
-        counter[0] += 1
-        p.src = s()
-        p.ld = u32()
-        p.lld = u32()
-        p.nups = u8()
-        p.np = u8()
-        p.va = u8()
-        p.ms = u8()
-        p.raw = [u32() for _ in range(u32())]
-        p.code = [decode_ins(c) for c in p.raw]
-        k = []
-        for _ in range(u32()):
-            t = u8()
-            if t == 0:
-                k.append(None)
-            elif t == 1:
-                k.append(bool(u8()))
-            elif t == 3:
-                k.append(struct.unpack_from("<d", d, pos[0])[0])
-                pos[0] += 8
-            elif t == 4:
-                k.append(s())
-            else:
-                raise ValueError(f"constant type {t}")
-        p.k = k
-        p.p = [func() for _ in range(u32())]
-        for _ in range(u32()):
-            u32()  # lineinfo
-        for _ in range(u32()):
-            s()
-            u32()
-            u32()  # locvars
-        p.upn = [s() for _ in range(u32())]
-        return p
-
-    root = func()
-    if pos[0] != len(d):
-        raise ValueError(f"trailing bytes in chunk: {pos[0]} of {len(d)}")
+    reader = _Reader(d, 12)
+    root = reader.proto()
+    if reader.pos != len(d):
+        raise ValueError(f"trailing bytes in chunk: {reader.pos} of {len(d)}")
     return root
 
 
@@ -455,43 +467,51 @@ class VM:
         mt = self.getmt(v)
         return None if mt is None else mt.get(ev)
 
+    def _index_step(self, t, k):
+        """One step of a table read: (True, value) when finished, else (False, handler to follow)."""
+        if type(t) is LuaTable:
+            v = t.h.get(_key(k)) if k is not None else None
+            if v is not None:
+                return True, v
+            mt = t.mt
+            h = None if mt is None else mt.get("__index")
+            if h is None:
+                return True, None
+            return False, h
+        h = self.metamethod(t, "__index")
+        if h is None:
+            raise LuaError(f"attempt to index a {ltype(t)} value")
+        return False, h
+
     def index(self, t, k):
         for _ in range(100):
-            if type(t) is LuaTable:
-                v = t.h.get(_key(k)) if k is not None else None
-                if v is not None:
-                    return v
-                mt = t.mt
-                if mt is None:
-                    return None
-                h = mt.get("__index")
-                if h is None:
-                    return None
-            else:
-                h = self.metamethod(t, "__index")
-                if h is None:
-                    raise LuaError(f"attempt to index a {ltype(t)} value")
+            done, h = self._index_step(t, k)
+            if done:
+                return h
             if type(h) in (LuaFunction, PyFunction):
                 r = self.call(h, [t, k])
                 return r[0] if r else None
             t = h
         raise LuaError("loop in gettable")
 
+    def _newindex_handler(self, t, k):
+        """The __newindex handler to follow, or None when t takes the value itself."""
+        if type(t) is LuaTable:
+            mt = t.mt
+            if mt is None or t.h.get(_key(k)) is not None:
+                return None
+            return mt.get("__newindex")
+        h = self.metamethod(t, "__newindex")
+        if h is None:
+            raise LuaError(f"attempt to index a {ltype(t)} value")
+        return h
+
     def setindex(self, t, k, v):
         for _ in range(100):
-            if type(t) is LuaTable:
-                mt = t.mt
-                if mt is None or t.h.get(_key(k)) is not None:
-                    t.set(k, v)
-                    return
-                h = mt.get("__newindex")
-                if h is None:
-                    t.set(k, v)
-                    return
-            else:
-                h = self.metamethod(t, "__newindex")
-                if h is None:
-                    raise LuaError(f"attempt to index a {ltype(t)} value")
+            h = self._newindex_handler(t, k)
+            if h is None:
+                t.set(k, v)
+                return
             if type(h) in (LuaFunction, PyFunction):
                 self.call(h, [t, k, v])
                 return
@@ -531,25 +551,27 @@ class VM:
                 return bool(r and truthy(r[0]))
         return False
 
+    def _shared_metamethod(self, a, b, event):
+        """The metamethod for event when both operands have the same one, else None."""
+        h = self.metamethod(a, event)
+        return h if h is not None and h is self.metamethod(b, event) else None
+
     def less(self, a, b, op):
         ta, tb = type(a), type(b)
         if (ta is float and tb is float) or (ta is str and tb is str):
             return a < b if op == LT else a <= b
-        if ta is tb:
-            ev = "__lt" if op == LT else "__le"
-            h1 = self.metamethod(a, ev)
-            h2 = self.metamethod(b, ev)
-            if h1 is not None and h1 is h2:
-                r = self.call(h1, [a, b])
-                return bool(r and truthy(r[0]))
-            if op == LE:
-                h1 = self.metamethod(a, "__lt")
-                h2 = self.metamethod(b, "__lt")
-                if h1 is not None and h1 is h2:
-                    r = self.call(h1, [b, a])
-                    return not (r and truthy(r[0]))
-            raise LuaError(f"attempt to compare two {ltype(a)} values")
-        raise LuaError(f"attempt to compare {ltype(a)} with {ltype(b)}")
+        if ta is not tb:
+            raise LuaError(f"attempt to compare {ltype(a)} with {ltype(b)}")
+        h = self._shared_metamethod(a, b, "__lt" if op == LT else "__le")
+        if h is not None:
+            r = self.call(h, [a, b])
+            return bool(r and truthy(r[0]))
+        if op == LE:
+            h = self._shared_metamethod(a, b, "__lt")
+            if h is not None:
+                r = self.call(h, [b, a])
+                return not (r and truthy(r[0]))
+        raise LuaError(f"attempt to compare two {ltype(a)} values")
 
     @staticmethod
     def length(v):
@@ -559,18 +581,20 @@ class VM:
             return float(v.length())
         raise LuaError(f"attempt to get length of a {ltype(v)} value")
 
+    def _concat_pair(self, v, acc):
+        if type(v) in (str, float) and type(acc) in (str, float):
+            return tostr(v) + tostr(acc)
+        h = self.metamethod(v, "__concat") or self.metamethod(acc, "__concat")
+        if h is None:
+            bad = v if type(v) not in (str, float) else acc
+            raise LuaError(f"attempt to concatenate a {ltype(bad)} value")
+        r = self.call(h, [v, acc])
+        return r[0] if r else None
+
     def concat(self, vals):
         acc = vals[-1]
         for v in reversed(vals[:-1]):
-            if type(v) in (str, float) and type(acc) in (str, float):
-                acc = tostr(v) + tostr(acc)
-            else:
-                h = self.metamethod(v, "__concat") or self.metamethod(acc, "__concat")
-                if h is None:
-                    bad = v if type(v) not in (str, float) else acc
-                    raise LuaError(f"attempt to concatenate a {ltype(bad)} value")
-                r = self.call(h, [v, acc])
-                acc = r[0] if r else None
+            acc = self._concat_pair(v, acc)
         return acc
 
     # -- calls
@@ -604,7 +628,7 @@ class VM:
             self.call_log.append((cl, list(args), list(res)))
         return res
 
-    def _run(self, cl, args):  # skipcq: PY-R1000 -- one opcode dispatch loop; splitting it would slow the VM
+    def _run(self, cl, args):  # skipcq: PY-R1000 -- one opcode dispatch loop; splitting it would slow the VM  # NOSONAR
         p = cl.p
         code = p.code
         K = p.k
@@ -633,7 +657,7 @@ class VM:
 
         while True:
             if pc >= ncode or pc < 0:
-                raise LuaError("pc out of range")
+                raise LuaError(_PC_RANGE)
             ins = code[pc]
             if hook is not None:
                 hook(self, p, pc, ins, R)
@@ -691,11 +715,11 @@ class VM:
                 self.setindex(R[a], K[b - 256] if b >= 256 else R[b], K[c - 256] if c >= 256 else R[c])
             elif op == GETUPVAL:
                 if ins[2] >= len(ups):
-                    raise LuaError("bad upvalue index")
+                    raise LuaError(_BAD_UPVALUE)
                 R[a] = ups[ins[2]].get()
             elif op == SETUPVAL:
                 if ins[2] >= len(ups):
-                    raise LuaError("bad upvalue index")
+                    raise LuaError(_BAD_UPVALUE)
                 ups[ins[2]].set(R[a])
             elif op == GETGLOBAL:
                 kk = K[ins[4]] if ins[4] < len(K) else None
@@ -740,7 +764,7 @@ class VM:
                 y = K[c - 256] if c >= 256 else R[c]
                 res = self.equal(x, y) if op == EQ else self.less(x, y, op)
                 if pc >= ncode:
-                    raise LuaError("pc out of range")
+                    raise LuaError(_PC_RANGE)
                 if res == bool(a):
                     pc += code[pc][5] + 1
                 else:
@@ -748,7 +772,7 @@ class VM:
             elif op == TEST:
                 x = R[a]
                 if pc >= ncode:
-                    raise LuaError("pc out of range")
+                    raise LuaError(_PC_RANGE)
                 if (x is None or x is False) != bool(ins[3]):
                     pc += code[pc][5] + 1
                 else:
@@ -756,7 +780,7 @@ class VM:
             elif op == TESTSET:
                 x = R[ins[2]]
                 if pc >= ncode:
-                    raise LuaError("pc out of range")
+                    raise LuaError(_PC_RANGE)
                 if (x is None or x is False) != bool(ins[3]):
                     R[a] = x
                     pc += code[pc][5] + 1
@@ -824,7 +848,7 @@ class VM:
                 if R[a + 3] is not None:
                     R[a + 2] = R[a + 3]
                     if pc >= ncode:
-                        raise LuaError("pc out of range")
+                        raise LuaError(_PC_RANGE)
                     pc += code[pc][5] + 1
                 else:
                     pc += 1
@@ -833,7 +857,7 @@ class VM:
                 c = ins[3]
                 if c == 0:
                     if pc >= ncode:
-                        raise LuaError("pc out of range")
+                        raise LuaError(_PC_RANGE)
                     c = p.raw[pc]
                     pc += 1
                 nn = b if b else (top - a - 1)
@@ -854,7 +878,7 @@ class VM:
                 nu = []
                 for _ in range(np2.nups):
                     if pc >= ncode:
-                        raise LuaError("pc out of range")
+                        raise LuaError(_PC_RANGE)
                     pi = code[pc]
                     pc += 1
                     pop = opmap[pi[0]]
@@ -870,7 +894,7 @@ class VM:
                         nu.append(uv)
                     elif pop == GETUPVAL:
                         if pi[2] >= len(ups):
-                            raise LuaError("bad upvalue index")
+                            raise LuaError(_BAD_UPVALUE)
                         nu.append(ups[pi[2]])
                     else:
                         raise LuaError("bad closure pseudo-instruction")
@@ -892,7 +916,7 @@ class VM:
 
 
 # stdlib (subset)
-def make_globals(vm):  # skipcq: PY-R1000 -- flat table of stdlib functions
+def make_globals(vm):  # skipcq: PY-R1000 -- flat table of stdlib functions  # NOSONAR
     G = LuaTable()
 
     def reg(t, name, fn):
@@ -1186,7 +1210,9 @@ def make_globals(vm):  # skipcq: PY-R1000 -- flat table of stdlib functions
                     return -1
                 r = vm.call(cmp, [y, x])
                 return 1 if r and truthy(r[0]) else 0
-            return -1 if vm.less(x, y, LT) else (1 if vm.less(y, x, LT) else 0)
+            if vm.less(x, y, LT):
+                return -1
+            return 1 if vm.less(y, x, LT) else 0
 
         vals.sort(key=functools.cmp_to_key(c))
         for i, v in enumerate(vals):

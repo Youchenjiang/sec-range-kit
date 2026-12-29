@@ -89,13 +89,15 @@ class Lua51VmTests(unittest.TestCase):
     def test_undecided_opcode_asks_for_a_decision(self):
         opmap = list(range(64))
         opmap[L.ADD] = None
+        body = proto([abc(L.ADD, 2, 0, 1)], np=2)
         with self.assertRaises(L.NeedDecision) as caught:
-            run(proto([abc(L.ADD, 2, 0, 1)], np=2), 1, 2, opmap=opmap)
+            run(body, 1, 2, opmap=opmap)
         self.assertEqual(L.ADD, caught.exception.key)
 
     def test_step_budget_stops_a_loop(self):
+        body = proto([asbx(L.JMP, 0, -1)])
         with self.assertRaises(L.LuaError):
-            run(proto([asbx(L.JMP, 0, -1)]), max_steps=100)
+            run(body, max_steps=100)
 
     def test_bad_header_is_rejected(self):
         with self.assertRaises(ValueError):
