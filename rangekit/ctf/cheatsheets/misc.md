@@ -36,3 +36,26 @@ while True:                          # e.g. answer 100 maths questions
 john: zip2john x.zip > h ; john h --wordlist=rockyou.txt
 bkcrack -C x.zip -c known.txt -P known.zip -p known.txt   # ZipCrypto + known plaintext
 ```
+
+## Browser mini-game auto-bot (survive/dodge-style games)
+
+Grid-search pattern for a per-frame hook that picks a "safe" spot on screen:
+
+1. Discretize the play area into a grid (~14×18 is enough). For each candidate cell, count overlapping hazards
+   (circle/rect checks against each hazard's known shape) using a shrinking safety margin across passes
+   (`[mg, mg*0.5, 0]`) until at least one zero-danger cell is found.
+2. **Weight distance by a speed budget, don't hard-exclude it**: `budget = minTTL_of_most_urgent_hazard * max_speed`.
+   Cells farther than budget get a distance penalty, not elimination — otherwise the bot can pick an "ideal" cell it
+   can't physically reach in time.
+3. **Never freeze.** If no zero-danger cell exists at any margin, fall back to the cell with the *lowest* danger
+   count (tie-break by distance) instead of standing still — reduces exposure, doesn't guarantee survival but beats
+   guaranteed death.
+4. When fully safe, idle-recenter toward the middle of the play area (a few % per frame) to preserve escape options
+   for the next wave, instead of staying wherever the last dodge left you.
+
+**Timing-lag trap**: if your hook runs once per frame *before* the game's own update (so you always read last frame's
+state, ~1 frame stale), prefer a **static/conservative exclusion zone** (e.g. treat a moving hazard's whole sweep
+path as dangerous for its whole active duration) over **precisely tracking its instantaneous position every frame**.
+The "more accurate" per-frame tracking looks better in theory but accumulates the 1-frame lag error over the whole
+sweep and can perform *worse* in practice (died faster in testing: 37s vs. 156s on the same hazard type) — verify any
+"more precise" rewrite with an actual timed run before trusting it, not just code review against the source.
