@@ -21,6 +21,7 @@ The score depends on the other teams and on rules that may change, so the work n
   Use that one real result to calibrate how the scorer counts things (moves, placements, restarts); your own script's
   counters are not the server's.
 - Build a small test set from real opponents, including the ones you lose to. Beating your own old versions proves little.
+  Include entries ranked near you: against the top ones alone every version may lose and look the same.
 - Keep the newest batch of opponents out of tuning and use it only to judge. In one contest a tuned bot led the old one
   85% to 74% on the opponents it was tuned on, then trailed it 63% to 70% on the next batch. More seeds do not show this.
   Once you tune on a batch, wait for a newer one to judge with.
@@ -43,10 +44,17 @@ Assume the old entry is outdated until it is measured again. Do this before tuni
 
 If changes are announced in advance, do not spend hours on small parameter gains for the current version.
 
+## Nights
+
+Rules may change at night with little notice. Before the first night, name who can be woken and a backup.
+For head-to-head bot games, `tools\koh-night\` watches the sources, lets an AI adapt the bot and wakes a
+person only when that fails. Test the PC alarm before relying on it.
+
 ## Regular check (every few hours, and after each change)
 
 | Question | Why |
 |---|---|
+| Rank over time | Platforms often pair equals: win rate stays near half while the rank falls |
 | Win rate per entry and per rule version | One overall number hides a drop after a change |
 | Which teams beat us most, and with what | Shows the next opponent to add to the test set |
 | What do the top entries do that ours does not | A different method beats more tuning of the same one |
