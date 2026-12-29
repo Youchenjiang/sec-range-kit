@@ -18,6 +18,8 @@ The score depends on the other teams and on rules that may change, so the work n
 
 - Submit a simple valid entry early, so that rounds count while you build a better one.
 - Get the engine running locally and replay one official match. Trust local results only once the outcome matches.
+  Use that one real result to calibrate how the scorer counts things (moves, placements, restarts); your own script's
+  counters are not the server's.
 - Build a small test set from real opponents, including the ones you lose to. Beating your own old versions proves little.
 - Keep the newest batch of opponents out of tuning and use it only to judge. In one contest a tuned bot led the old one
   85% to 74% on the opponents it was tuned on, then trailed it 63% to 70% on the next batch. More seeds do not show this.
@@ -51,6 +53,14 @@ If changes are announced in advance, do not spend hours on small parameter gains
 | Distance to the lowest rank that scores | Tells you whether to go on or stop |
 
 Tuned the same idea 3 times without moving up? Stop tuning; study a top entry or move to another challenge.
+
+## Sweeping parameters
+
+`templates/sweep.py` runs a grid against a local copy, resumes after a stop and flags wins.
+
+- A run that lasts longer is not progress by itself: check the quantity that decides the result (damage, boss HP,
+  distance). Often the opponent only advanced more slowly.
+- Many sweeps and no win means the structure is wrong (roster, role, algorithm). Change that, not the timings.
 
 ## Records
 
