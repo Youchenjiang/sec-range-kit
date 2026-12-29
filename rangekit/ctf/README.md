@@ -64,6 +64,7 @@ The repository's own `skills/` folder is not loaded by Claude Code automatically
 | Category sheets | [reverse](cheatsheets/reverse.md), [pwn](cheatsheets/pwn.md), [crypto](cheatsheets/crypto.md), [web](cheatsheets/web.md), [forensic](cheatsheets/forensic.md), [misc](cheatsheets/misc.md) |
 | Single sign-on, roles, wallet or shop challenges | [cheatsheets/web-identity.md](cheatsheets/web-identity.md) |
 | Bots or line-ups ranked over many rounds | [cheatsheets/king-of-the-hill.md](cheatsheets/king-of-the-hill.md) |
+| Pwn with a restricted read/write: gate table, heap leak, FSOP | [cheatsheets/pwn-restricted-primitives.md](cheatsheets/pwn-restricted-primitives.md) |
 | pwntools exploit skeleton (local / GDB / REMOTE) | [templates/pwn_exploit.py](templates/pwn_exploit.py) |
 | Run Lua 5.1 bytecode, permuted opcodes included (stdlib only) | [helpers/lua51vm.py](helpers/lua51vm.py) |
 | RSA, XOR, CRT and root helpers (stdlib only, self-test) | [templates/crypto_helpers.py](templates/crypto_helpers.py) |
