@@ -220,6 +220,28 @@ def get_git_tracked_files(repo_root: Path) -> list[str] | None:
         return None
 
 
+def is_git_ignored(repo_root: Path, path: Path) -> bool:
+    """True only when git positively reports the path as ignored (tracked files never are)."""
+    git_bin = shutil.which("git")
+    if not git_bin:
+        return False
+    proc = subprocess.run(
+        [git_bin, "check-ignore", "-q", "--", path.relative_to(repo_root).as_posix()],
+        cwd=str(repo_root),
+        capture_output=True,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+def is_ignored_noise(repo_root: Path, directory: Path) -> bool:
+    """A directory that is ignored itself, or holds something and nothing but ignored entries."""
+    if is_git_ignored(repo_root, directory):
+        return True
+    children = list(directory.iterdir())
+    return bool(children) and all(is_git_ignored(repo_root, child) for child in children)
+
+
 def check_banned_directories(repo_root: Path, config: dict) -> list[str]:
     """Check that deprecated or banned directories do not exist at root."""
     violations = []
@@ -252,7 +274,7 @@ def check_root_directories(
     if repo_root.is_dir():
         for item in repo_root.iterdir():
             if item.is_dir() and item.name not in ignored_fs:
-                if not matches_any_pattern(item.name, allowed):
+                if not matches_any_pattern(item.name, allowed) and not is_ignored_noise(repo_root, item):
                     msg = f"Untracked or unexpected directory on disk at root: '{item.name}'"
                     if msg not in violations:
                         violations.append(msg)
