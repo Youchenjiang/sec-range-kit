@@ -65,7 +65,8 @@ def run_stage(stage_name, cmd, project_root):
     # force the full run with RANGEKIT_FAST_GATE=0.
     env = {**os.environ}
     env.setdefault("RANGEKIT_FAST_GATE", "1")
-    res = subprocess.run(cmd, shell=True, cwd=str(project_root), env=env)
+    # cmd comes from the repo's own tools/project.json, not from user input, and needs the shell.
+    res = subprocess.run(cmd, shell=True, cwd=str(project_root), env=env, check=False)  # nosec B602  # skipcq: BAN-B602
     if res.returncode != 0:
         print(f"[build_runner] ERROR: {stage_name} failed with exit code {res.returncode}", file=sys.stderr)
         return False

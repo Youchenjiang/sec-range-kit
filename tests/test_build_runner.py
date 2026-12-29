@@ -17,7 +17,8 @@ import build_runner
 
 
 class TestBuildRunner(unittest.TestCase):
-    def _stage_sees_fast_gate(self, value, preset=None):
+    @staticmethod
+    def _stage_sees_fast_gate(value, preset=None):
         """Run a stage whose command exits 0 only when RANGEKIT_FAST_GATE equals value."""
         with tempfile.TemporaryDirectory() as tmpdir:
             script = Path(tmpdir) / "check_env.py"
