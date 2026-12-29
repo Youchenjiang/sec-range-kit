@@ -103,6 +103,8 @@ EOF
   getent group docker >/dev/null || groupadd docker
   usermod -aG docker "$U"
   mkdir -p "$H/.cache" && chown "$U:$U" "$H/.cache"
+  # hide Kali's login banner (kali-motd prints it to login shells with a tty and breaks output parsing)
+  touch "$H/.hushlogin" && chown "$U:$U" "$H/.hushlogin"
 }
 step user-env inst_user_env
 
