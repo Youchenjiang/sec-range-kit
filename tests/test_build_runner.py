@@ -17,6 +17,31 @@ import build_runner
 
 
 class TestBuildRunner(unittest.TestCase):
+    def _stage_sees_fast_gate(self, value, preset=None):
+        """Run a stage whose command exits 0 only when RANGEKIT_FAST_GATE equals value."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            script = Path(tmpdir) / "check_env.py"
+            script.write_text(
+                "import os, sys\n"
+                f"sys.exit(0 if os.environ.get('RANGEKIT_FAST_GATE') == {value!r} else 1)\n",
+                encoding="utf-8",
+            )
+            saved = os.environ.pop("RANGEKIT_FAST_GATE", None)
+            if preset is not None:
+                os.environ["RANGEKIT_FAST_GATE"] = preset
+            try:
+                return build_runner.run_stage("test", f'"{sys.executable}" "{script}"', tmpdir)
+            finally:
+                os.environ.pop("RANGEKIT_FAST_GATE", None)
+                if saved is not None:
+                    os.environ["RANGEKIT_FAST_GATE"] = saved
+
+    def test_stage_enables_the_fast_gate_by_default(self):
+        self.assertTrue(self._stage_sees_fast_gate("1"))
+
+    def test_caller_can_force_the_full_gate(self):
+        self.assertTrue(self._stage_sees_fast_gate("0", preset="0"))
+
     def test_missing_project_json_returns_zero(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             self.assertEqual(0, build_runner.run_all(Path(tmpdir) / "does_not_exist.json"))
