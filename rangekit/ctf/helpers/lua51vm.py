@@ -90,8 +90,19 @@ class Proto:
     __slots__ = ("src", "ld", "lld", "nups", "np", "va", "ms", "raw", "code", "k", "p", "pid", "upn")
 
     def __init__(self):
-        for name in self.__slots__:
-            setattr(self, name, None)
+        self.src = None
+        self.ld = None
+        self.lld = None
+        self.nups = None
+        self.np = None
+        self.va = None
+        self.ms = None
+        self.raw = None
+        self.code = None
+        self.k = None
+        self.p = None
+        self.pid = None
+        self.upn = None
 
 
 def decode_ins(c, key=None):

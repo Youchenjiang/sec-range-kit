@@ -23,6 +23,14 @@ def read_all(sock: socket.socket) -> bytes:
     return data
 
 
+def only_file(directory: str, pattern: str) -> Path:
+    """Return the single file matching pattern, or fail the test with a clear message."""
+    found = sorted(Path(directory).glob(pattern))
+    if len(found) != 1:
+        raise AssertionError(f"expected one file matching {pattern}, found {len(found)}")
+    return found[0]
+
+
 class TcpRelayTests(unittest.TestCase):
     def test_default_address_is_the_wsl_network_only(self) -> None:
         text = RELAY.read_text(encoding="utf-8")
@@ -64,9 +72,9 @@ class TcpRelayTests(unittest.TestCase):
             server.join(10)
             self.assertEqual(QUESTION + b"ok\n", reply)
             self.assertEqual([ANSWER], received)
-            self.assertEqual(ANSWER, next(Path(tmp).glob("*.up.bin")).read_bytes())
-            self.assertEqual(reply, next(Path(tmp).glob("*.down.bin")).read_bytes())
-            log = next(Path(tmp).glob("*.log")).read_text(encoding="utf-8")
+            self.assertEqual(ANSWER, only_file(tmp, "*.up.bin").read_bytes())
+            self.assertEqual(reply, only_file(tmp, "*.down.bin").read_bytes())
+            log = only_file(tmp, "*.log").read_text(encoding="utf-8")
             self.assertIn(f"UP EOF after {len(ANSWER)} bytes", log)
             self.assertIn(f"DOWN EOF after {len(reply)} bytes", log)
 
