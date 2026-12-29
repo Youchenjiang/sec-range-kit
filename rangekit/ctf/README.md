@@ -62,6 +62,7 @@ The repository's own `skills/` folder is not loaded by Claude Code automatically
 | First five minutes on any challenge | [cheatsheets/00-triage.md](cheatsheets/00-triage.md) |
 | Category sheets | [reverse](cheatsheets/reverse.md), [pwn](cheatsheets/pwn.md), [crypto](cheatsheets/crypto.md), [web](cheatsheets/web.md), [forensic](cheatsheets/forensic.md), [misc](cheatsheets/misc.md) |
 | pwntools exploit skeleton (local / GDB / REMOTE) | [templates/pwn_exploit.py](templates/pwn_exploit.py) |
+| Run Lua 5.1 bytecode, permuted opcodes included (stdlib only) | [helpers/lua51vm.py](helpers/lua51vm.py) |
 | RSA, XOR, CRT and root helpers (stdlib only, self-test) | [templates/crypto_helpers.py](templates/crypto_helpers.py) |
 | requests session with Burp switch and flag finder | [templates/web_session.py](templates/web_session.py) |
 
