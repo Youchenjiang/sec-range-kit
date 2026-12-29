@@ -39,7 +39,7 @@ Run `curl -si` on **every** URL you come across in the first round (links, redir
 - Burp Suite: Proxy history, Repeater for every interesting request, Intruder for small fuzzing.
 - `jwt_tool`, `flask-unsign`, `sqlmap`, `ffuf`.
 - `katana -u http://t/ -jc -d 2 -silent`: crawl with `-jc`, which parses JavaScript and can reveal endpoints the HTML never links (it found a hidden `/api/` path in a local test).
-- `jwt_tool` on a very new Python (3.14 on a current Kali) can die with `configparser.InvalidWriteError` when it writes its config. If you see it, run it from a venv with an older Python, or crack and forge with `pyjwt` and `hashcat -m 16500`. Not tested with every version.
+- `jwt_tool` on a very new Python (3.14 on a current Kali) can die with `configparser.InvalidWriteError` when it writes its config. If you see it, run the kit's `rangekit/ctf/helpers/jwt_tool_py314.py` with the same arguments (it finds `jwt_tool.py` through `$JWT_TOOL`, `~/ctf-tools` or `/opt`), or crack and forge with `pyjwt` and `hashcat -m 16500`. Not tested with every version.
 - Windows `python` can be the Microsoft Store stub (exit code 49, runs nothing): run Python in Kali.
 - A request bin for blind XSS/SSRF: webhook.site (online) or `python3 -m http.server` on a reachable host.
 

@@ -69,6 +69,7 @@ The repository's own `skills/` folder is not loaded by Claude Code automatically
 | requests session with Burp switch and flag finder | [templates/web_session.py](templates/web_session.py) |
 | PyInstaller unpack and shuffled opcode recovery (runs nothing from the target) | [helpers/pyinst_remap.py](helpers/pyinst_remap.py) |
 | Flask / Starlette session cookie key check (offline) | [helpers/session_key.py](helpers/session_key.py) |
+| Run `jwt_tool` on Python 3.14 and later | [helpers/jwt_tool_py314.py](helpers/jwt_tool_py314.py) |
 
 With Claude Code, the `ctf-*` skills in `skills/` cover each category's techniques; point it at the
 challenge folder and ask for a script that prints the flag, then run and check it yourself.
