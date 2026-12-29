@@ -24,7 +24,11 @@ TOOLS_DIR = Path(__file__).resolve().parents[1] / "tools"
 if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
+if str(Path(__file__).resolve().parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # for _slow
+
 import skill_import as si  # noqa: E402
+from _slow import slow  # noqa: E402
 
 
 def _git(cwd: Path, *args: str) -> str:
@@ -350,6 +354,7 @@ class NormalisationTests(unittest.TestCase):
             si.normalize_entry(b"no frontmatter here\n", "beta", {"frontmatter": {"set_name": True}})
 
 
+@slow
 class VerificationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -436,6 +441,7 @@ class VerificationTests(unittest.TestCase):
         self.assertEqual(code, 0, stderr)
 
 
+@slow
 class ApplyTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
