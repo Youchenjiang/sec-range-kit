@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 TOOLS_DIR = os.path.join(REPO_ROOT, "tools")
@@ -70,6 +71,28 @@ class TestBuildRunner(unittest.TestCase):
             )
             # Since no package.json and no .sln exists in tmpdir, all should skip cleanly
             self.assertEqual(0, build_runner.run_all(p))
+
+    def test_lint_looks_for_python_outside_excluded_dirs(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            for rel in ("tools/helper.py", "tests/test_x.py", "setup.py", ".claude/worktrees/w/a.py"):
+                f = root / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text("x = 1\n", encoding="utf-8")
+            skip, _ = build_runner.should_skip_command("python -m flake8", root)
+            self.assertTrue(skip)
+            pkg = root / "package_dir" / "mod.py"
+            pkg.parent.mkdir()
+            pkg.write_text("x = 1\n", encoding="utf-8")
+            skip, _ = build_runner.should_skip_command("python -m flake8", root)
+            self.assertFalse(skip)
+
+    def test_lint_fails_with_a_hint_when_flake8_is_missing(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            (Path(tmpdir) / "pkg").mkdir()
+            (Path(tmpdir) / "pkg" / "mod.py").write_text("x = 1\n", encoding="utf-8")
+            with mock.patch("importlib.util.find_spec", return_value=None):
+                self.assertFalse(build_runner.run_stage("lint", "python -m flake8", tmpdir))
 
     def test_failing_command_blocks(self):
         with tempfile.TemporaryDirectory() as tmpdir:
