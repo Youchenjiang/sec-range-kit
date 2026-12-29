@@ -23,6 +23,7 @@ Sec\
 ├── CLAUDE.md           the layout and rules, for Claude Code
 ├── tools\ctfd.py       read-only CTFd helper (list, show, fetch attachments, solves; cannot submit; token in your own ctfd.env)
 ├── sage.ps1            .\sage.ps1 solve.sage  ->  SageMath in Docker, on the current folder
+├── tools\koh-night\    King of the Hill night watch: rule changes, alarms, AI-rewritten bots (its own README)
 ├── .claude\skills\     the ctf-* skills, loaded by Claude Code started in Sec\
 ├── cheatsheets\        every sheet, starting with 00-triage.md
 ├── reverse\ web\ pwn\ crypto\ misc\ forensic\ scenario\
@@ -65,6 +66,7 @@ The repository's own `skills/` folder is not loaded by Claude Code automatically
 | Single sign-on, roles, wallet or shop challenges | [cheatsheets/web-identity.md](cheatsheets/web-identity.md) |
 | Bots or line-ups ranked over many rounds | [cheatsheets/king-of-the-hill.md](cheatsheets/king-of-the-hill.md) |
 | Pwn with a restricted read/write: gate table, heap leak, FSOP | [cheatsheets/pwn-restricted-primitives.md](cheatsheets/pwn-restricted-primitives.md) |
+| Rules change while everyone sleeps | [workspace/tools/koh-night/](workspace/tools/koh-night/README.md) |
 | pwntools exploit skeleton (local / GDB / REMOTE) | [templates/pwn_exploit.py](templates/pwn_exploit.py) |
 | Run Lua 5.1 bytecode, permuted opcodes included (stdlib only) | [helpers/lua51vm.py](helpers/lua51vm.py) |
 | RSA, XOR, CRT and root helpers (stdlib only, self-test) | [templates/crypto_helpers.py](templates/crypto_helpers.py) |

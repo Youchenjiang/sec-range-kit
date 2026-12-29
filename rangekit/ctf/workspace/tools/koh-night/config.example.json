@@ -1,0 +1,46 @@
+{
+  "base": "../..",
+  "state_dir": "state",
+  "sources": [
+    {"name": "announcements", "kind": "http", "url": "https://CTFD-HOST/api/v1/notifications",
+     "headers_from_env": {"Authorization": "CTFD_AUTH_HEADER"}, "every_minutes": 5, "watch": "any"},
+    {"name": "rules-page", "kind": "http", "url": "http://KOH-HOST/rules", "every_minutes": 10, "watch": "any",
+     "wake": true, "ignore": ["csrf", "generated at"]},
+    {"name": "chat-export", "kind": "file", "path": "docs/announcement.txt", "watch": "match",
+     "ignore": ["(?i)congratulation", "恭喜"],
+     "match": ["patch", "releas", "釋出", "更新", "倍率", "scoring", "重啟", "\\bdist\\b", "hint"]},
+    {"name": "our-rank", "kind": "cmd", "argv": ["python3", "-I", "tools/koh-night/ranks.py", "loot/rank_snapshots", "GAME"],
+     "type": "rank", "drop": 5, "window": 8, "every_minutes": 10},
+    {"name": "new-opponents", "kind": "files", "path": "misc/GAME/opponents/*", "type": "pool", "min_new": 15, "every_minutes": 30}
+  ],
+  "alarm": {"repeat_minutes": 3, "max_rings": 5},
+  "night": {"from": "23:00", "to": "08:00", "max_wakes": 1,
+            "wake_match": ["GAME.*(patch|update).*(releas|deploy)"], "skip": ["scheduled", "will be"]},
+  "gate": {
+    "engine": "misc/GAME/original/ENGINE",
+    "argv": ["{engine}", "--seed", "{seed}", "{a}", "{b}"],
+    "scores": [["result", "players", 0, "score"], ["result", "players", 1, "score"]],
+    "pool": "misc/GAME/opponents/*", "pool_newest": 60,
+    "seeds": 2, "jobs": 12, "timeout": 60, "min_pool": 5, "min_gain": 0.05
+  },
+  "current_bot": "PATH/TO/THE/BOT/NOW/PLAYING",
+  "auto_upload": false,
+  "max_uploads_per_day": 12,
+  "upload_cmd": ["python3", "PATH/TO/upload.py", "{bot}"],
+  "upload_check_cmd": ["python3", "PATH/TO/upload.py", "--check"],
+  "auto": {
+    "agent_cmd": ["~/.local/bin/claude", "-p", "Read TASK.md in this folder and do it.", "--strict-mcp-config",
+                  "--allowedTools", "Read,Edit,Write,Glob,Grep,Bash"],
+    "agent_check_cmd": ["~/.local/bin/claude", "-p", "Reply with OK."],
+    "agent_rw": ["~/.claude/.credentials.json"],
+    "agent_env": [],
+    "agent_minutes": 40,
+    "attempts": 3,
+    "kit": "PATH/TO/NOTES-AND-BOT-SOURCES",
+    "fetch_cmd": ["python3", "{base}/tools/ctfd.py", "fetch", "CHALLENGE-ID", "--dir", "{out}"],
+    "engine_glob": "ENGINE*",
+    "fetch_tries": 4, "fetch_wait_minutes": 5,
+    "upload_tries": 4, "upload_wait_minutes": 10,
+    "max_bytes": 65536
+  }
+}

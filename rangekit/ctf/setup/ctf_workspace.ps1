@@ -19,6 +19,7 @@
 #   <Workspace>\.claude\skills\solve, ctf-scenario   /solve (one challenge, stops at 'flag found'), and the scenario skill
 #   <Workspace>\tools\ctfd.py, ctfd.env.example   read-only CTFd helper (GET only; copy to ctfd.env and fill in yourself)
 #   <Workspace>\sage.ps1                    run SageMath in Docker on the current folder
+#   <Workspace>\tools\koh-night\            King of the Hill night watch (your config.json and state\ are kept)
 #   with -MultiAgent, for a team that runs more than one agent:
 #   <Workspace>\AGENTS.md                   rules for agents other than Claude Code (kit-managed)
 #   <Workspace>\dispatch\                   README and work-order templates (the orders you write are never touched)
@@ -117,7 +118,7 @@ if ($MultiAgent) {
 }
 # Kit-owned skills (not third-party, so not in skills\): /solve and ctf-scenario always, /autopilot and
 # the ctf-solver agent for a multi-agent team. tools\ctfd.py is read-only (GET, one host); no tool here submits flags.
-Invoke-Step 'copy the solve and ctf-scenario skills, tools\ctfd.py, ctfd.env.example and sage.ps1' {
+Invoke-Step 'copy the solve and ctf-scenario skills, tools\ctfd.py, tools\koh-night, ctfd.env.example and sage.ps1' {
     $ws = Join-Path $ctf 'workspace'
     foreach ($skill in @('solve', 'ctf-scenario')) {
         Copy-FolderContent (Join-Path $ws ('.claude\skills\' + $skill)) (Join-Path $skillsDest $skill)
@@ -126,6 +127,9 @@ Invoke-Step 'copy the solve and ctf-scenario skills, tools\ctfd.py, ctfd.env.exa
     Copy-Item (Join-Path $ws 'tools\ctfd.py') (Join-Path $Workspace 'tools') -Force
     Copy-Item (Join-Path $ws 'ctfd.env.example') $Workspace -Force
     Copy-Item (Join-Path $ws 'sage.ps1') $Workspace -Force
+    $koh = Join-Path $Workspace 'tools\koh-night'
+    New-Item -ItemType Directory -Force -Path $koh | Out-Null
+    Get-ChildItem (Join-Path $ws 'tools\koh-night') -File | Copy-Item -Destination $koh -Force
 }
 if ($MultiAgent) {
     Invoke-Step 'copy the autopilot skill and the ctf-solver agent' {
