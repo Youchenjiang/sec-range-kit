@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -93,6 +94,43 @@ class HygieneRootItemsTests(unittest.TestCase):
         # a linked worktree has a ".git" FILE that points at the main repository
         (self.root / ".git").write_text("gitdir: /elsewhere/.git/worktrees/wt\n", encoding="utf-8")
         self.assertEqual([], check_root_files(self.root, {"allowedRootFiles": {"README.md"}}, tracked_files=None))
+
+
+@unittest.skipUnless(shutil.which("git"), "git is required")
+class HygieneIgnoredDirsTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.root = Path(self.temp_dir)
+        # a pre-push run of this suite must not let the fixtures act on the real repository
+        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+        patcher = patch.dict(os.environ, env, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        subprocess.run(["git", "init", "-q", self.temp_dir], check=True)
+        (self.root / ".gitignore").write_text("*.egg-info/\n", encoding="utf-8")
+        (self.root / ".git" / "info" / "exclude").write_text(".tool/worktrees/\n", encoding="utf-8")
+
+    def tearDown(self):
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def violations(self):
+        return check_root_directories(self.root, {"allowedRootDirs": set()}, [])
+
+    def add(self, relative):
+        target = self.root / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x\n", encoding="utf-8")
+
+    def test_ignored_directories_are_not_reported(self):
+        self.add("pkg.egg-info/PKG-INFO")
+        self.add(".tool/worktrees/one/file.txt")
+        self.assertEqual([], self.violations())
+
+    def test_unignored_content_is_still_reported(self):
+        self.add(".tool/worktrees/one/file.txt")
+        self.add(".tool/notes.txt")
+        (self.root / "empty").mkdir()
+        self.assertEqual(2, len(self.violations()))
 
 
 class HygieneTrackedFilesTests(unittest.TestCase):
