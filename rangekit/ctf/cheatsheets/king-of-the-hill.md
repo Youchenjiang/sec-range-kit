@@ -19,6 +19,9 @@ The score depends on the other teams and on rules that may change, so the work n
 - Submit a simple valid entry early, so that rounds count while you build a better one.
 - Get the engine running locally and replay one official match. Trust local results only once the outcome matches.
 - Build a small test set from real opponents, including the ones you lose to. Beating your own old versions proves little.
+- Keep the newest batch of opponents out of tuning and use it only to judge. In one contest a tuned bot led the old one
+  85% to 74% on the opponents it was tuned on, then trailed it 63% to 70% on the next batch. More seeds do not show this.
+  Once you tune on a batch, wait for a newer one to judge with.
 
 ## Randomness
 
