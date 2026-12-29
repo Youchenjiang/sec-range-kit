@@ -86,6 +86,14 @@ class InstallerSourceTests(unittest.TestCase):
                 self.assertNotRegex(text, r"challenges/attempt", path.name)
         self.assertIn("不提交", (INSTALLER / "workspace" / "AGENTS.md").read_text(encoding="utf-8"))
 
+    def test_launcher_survives_the_kali_login_banner(self) -> None:
+        """the launcher parses marker lines from a non-login shell, never the first output line."""
+        launch = (INSTALLER / "windows" / "launch.ps1").read_text(encoding="utf-8-sig")
+        self.assertIn("--exec bash -c $probe", launch)
+        self.assertIn("^CTFKIT_WS=", launch)
+        self.assertNotIn("Select-Object -First 1)", launch.split("# 3.")[0])
+        self.assertIn(".hushlogin", (INSTALLER / "kali" / "setup-core.sh").read_text(encoding="utf-8"))
+
     def test_notes_format_matches_windows_workspace(self) -> None:
         """notes format matches windows workspace."""
         status = "- status: open        (open / working / stuck / parked / found / accepted / rejected)"

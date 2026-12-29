@@ -20,7 +20,21 @@
 ## 2. 每次開工
 1. 如果比賽需要 VPN：連上**你自己的**設定檔（<<FILL: VPN 規則，例如同一時間只能一台裝置連線>>；設定檔含帳密，**不要傳給任何人、不要給 AI**）。
 2. 雙擊桌面「**CTF 解題啟動器**」：檢查環境、第一次問你的名字（英文/拼音）、開啟 VS Code。核心項目都要是 `[ OK ]`；`[SKIP]` 是選配，沒裝而已。
-3. 在 VS Code 按 Ctrl+`（開終端機），輸入 `claude`。第一次要登入你自己的 Claude 帳號：終端機會印出一個網址，**複製到 Windows 瀏覽器**開啟、登入、把顯示的代碼貼回終端機。
+3. 選一種方式開 Claude：桌面版（下一節）或終端機（再下一節）。
+
+## 用 Claude 桌面版
+> 這條路照 Claude 官方文件（Claude Desktop in WSL）寫，**開發者沒有實測**；終端機路線測得比較多（`claude` 在 Kali 裡能啟動，登入那一步沒測）。桌面版有狀況就換終端機：同一個資料夾、同一個帳號，什麼都不會掉。
+
+1. 打開 Claude 桌面版 → **Code** 分頁 → 開新工作階段。
+2. 在輸入框附近的環境選單（或「Runs on」→ Other machines）的 **WSL** 底下選 **kali-linux**。第一次會多等一下。
+3. 資料夾選 `\\wsl.localhost\kali-linux\home\你的Kali帳號\ctf\workspace`。帳號不確定：在檔案總管網址列輸入 `\\wsl.localhost\kali-linux\home`，裡面的資料夾名稱就是。
+4. 第一次會跳「信任這個資料夾」→ 按信任。
+5. 第一句話順便確認環境：「請告訴我你看到哪些 CLAUDE.md 和 skills，再執行 `gdb --version` 和 `python3 -c "import pwn"`，說明結果。」
+
+官方文件列的限制：檔案窗格只能看不能改（請 Claude 改）；拖進對話的附件可能只收圖片（題目附件用檔案總管放進 `original/`）；內建終端機、Connectors 可能沒有；外掛不能用；公司管理的電腦可能不允許 WSL 工作階段。
+
+## 終端機路線
+開 VS Code（啟動器會幫你開）按 Ctrl+`，輸入 `claude`。第一次要登入你自己的 Claude 帳號：終端機會印出一個網址，**複製到 Windows 瀏覽器**開啟、登入、把顯示的代碼貼回終端機。
 
 ## 3. 解一題
 1. **先在隊伍頻道寫「我做 pwn/題名」**，沒人認領才開始。
@@ -39,13 +53,14 @@
 ## 5. 不要做
 不自己提交 flag、不叫 AI 提交或猜 flag；不掃描、不壓測平台或題目主機（Web 題先讀原始碼，不用字典爆破）；不碰別人認領的題；不貼 VPN 設定檔、帳密、token；<<FILL: write-up / 題目何時才能公開>>；不與其他隊伍交換東西；不在 Windows 上執行題目附件（在 Kali 裡）。
 
-## 6. 最可能遇到的 5 個安裝問題
+## 6. 最可能遇到的 6 個安裝問題
 | 症狀 | 處理 |
 |---|---|
 | 雙擊 install.bat 立刻關掉 / 說找不到 install.ps1 | zip 沒解壓縮。右鍵「解壓縮全部」後從新資料夾再雙擊。 |
 | 錯誤 `0x80370102` 或「虛擬化」 | BIOS/UEFI 沒開虛擬化：重開機進 BIOS，開 Intel VT-x 或 AMD-V（SVM Mode）。 |
 | 停在下載 Kali / apt 一直失敗 / 逾時 | 網路問題（公司、學校網路常擋）：換手機熱點，**再雙擊 install.bat**，會從失敗處續裝。 |
 | 清單有 `[FAIL]` 但其他都 OK | 再跑一次 install.bat；仍失敗就截圖 `[FAIL]` 那幾行貼到頻道（紀錄在 `C:\ProgramData\ctf-kit\logs\`）。 |
+| 啟動器說「工作區不存在」，括號裡是亂碼或 Message from Kali developers | 舊版啟動器被 Kali 歡迎訊息干擾，工作區多半還在：開 Kali 終端機輸入 `ls ~/ctf/workspace`，有東西就輸入 `touch ~/.hushlogin` 再開一次啟動器。真的沒有才重跑 install.bat。 |
 | VS Code 打不開 WSL / 沒有 Claude 面板 | 不影響：在 VS Code 的終端機直接輸入 `claude`。右下角若提示「安裝建議的擴充套件」按 Install。 |
 
 其他：Docker 在 Kali 裡不能用 → 它是選配，Docker Desktop → Settings → Resources → WSL integration 打開 kali-linux。

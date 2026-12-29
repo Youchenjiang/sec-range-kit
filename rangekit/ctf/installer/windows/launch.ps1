@@ -39,11 +39,19 @@ if ($PlatformUrl -and -not $SkipVpnCheck) {
 if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { Say '[FAIL] 這台電腦沒有 WSL。請先雙擊 install.bat 安裝。' 'Red'; Done 1 }
 $distros = @((& wsl.exe -l -q 2>$null) | ForEach-Object { ("$_" -replace "`0", '').Trim() } | Where-Object { $_ })
 if ($distros -notcontains $Distro) { Say "[FAIL] 找不到 $Distro。請先雙擊 install.bat 安裝。" 'Red'; Done 1 }
-$homeCmd = 'echo $HOME/ctf/' + $Workspace
-$ws = (& wsl.exe -d $Distro -- bash -lc $homeCmd 2>$null | ForEach-Object { "$_".Trim() } | Select-Object -First 1)
-if (-not $ws) { $ws = "/home/$env:USERNAME/ctf/$Workspace" }
-$hasWs = (& wsl.exe -d $Distro -- bash -lc "test -f $ws/up.sh && echo yes" 2>$null | Select-Object -First 1)
-if ("$hasWs".Trim() -ne 'yes') { Say "[FAIL] 工作區不存在（$ws）。重新雙擊 install.bat 補裝。" 'Red'; Done 1 }
+# 非登入 shell + 標記行：Kali 的登入 shell 在有終端機時會印歡迎訊息（kali-motd），不能拿「第一行」當路徑
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$probe = 'touch "$HOME/.hushlogin" 2>/dev/null; W="$HOME/ctf/' + $Workspace + '"; echo "CTFKIT_WS=$W"; if [ -f "$W/up.sh" ]; then echo CTFKIT_OK=yes; else echo CTFKIT_OK=no; fi'
+$raw = @(& wsl.exe -d $Distro --exec bash -c $probe 2>$null | ForEach-Object { ("$_" -replace "`0", '').Trim() })
+$ws = ($raw | Where-Object { $_ -match '^CTFKIT_WS=' } | Select-Object -Last 1) -replace '^CTFKIT_WS=', ''
+$hasWs = ($raw | Where-Object { $_ -match '^CTFKIT_OK=' } | Select-Object -Last 1) -replace '^CTFKIT_OK=', ''
+if (-not $ws) {
+  Say '[FAIL] 讀不到 Kali 回應（不代表工作區不存在）。實際回傳：' 'Red'
+  $raw | Select-Object -First 8 | ForEach-Object { Say "  $_" 'DarkGray' }
+  Say '請先開 Kali 終端機看有沒有錯誤，或把這段畫面貼到隊伍頻道。' 'Yellow'
+  Done 1
+}
+if ($hasWs -ne 'yes') { Say "[FAIL] 找不到 $ws/up.sh。請開 Kali 終端機輸入 ls ~/ctf/$Workspace 確認；真的沒有才需要重新雙擊 install.bat。" 'Red'; Done 1 }
 Say "[ OK ] 工作區：$ws" 'Green'
 
 # 3. 啟動 + 環境檢查（輸出直接顯示；核心 [FAIL] 才需要處理，[SKIP] 是選配）
@@ -59,6 +67,7 @@ if ($code -and -not $NoCode) {
   Say '開啟 VS Code…（第一次會下載 VS Code Server，請等一下）' 'Cyan'
   Start-Process -FilePath $code -ArgumentList @('--remote', "wsl+$Distro", $ws) -WindowStyle Hidden
   Say '到 VS Code 的終端機（Ctrl+`）輸入 claude 開始。第一次要登入你的 Claude 帳號。' 'Green'
+  Say "（慣用 Claude 桌面版的話：Code 分頁選 $Distro 這個環境，資料夾選 \\wsl.localhost\$Distro\home\你的帳號\ctf\$Workspace ，細節見手冊。）" 'DarkGray'
 } else {
   Say ''
   Say '開啟 Kali 終端機（在裡面輸入 claude 開始）…' 'Cyan'
