@@ -10,6 +10,7 @@ import types
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -73,6 +74,25 @@ class PyinstRemapTests(unittest.TestCase):
         namespace = {}
         exec(restored, namespace)  # our own source, compiled above  # NOSONAR  # skipcq: PYL-W0122
         self.assertEqual([3, 4, 5], namespace["RESULT"])
+
+    def test_dump_never_loads_the_pyc_into_this_interpreter(self) -> None:
+        # xdis.load.load_module calls marshal.loads for the running version, which crashes on shuffled code
+        seen = []
+
+        def load_code(stream, magic, _objects):
+            seen.append((magic, stream.read()))
+            return "plain constant"
+
+        stubs = {"xdis": types.ModuleType("xdis"), "xdis.magics": types.ModuleType("xdis.magics"),
+                 "xdis.unmarshal": types.ModuleType("xdis.unmarshal")}
+        stubs["xdis.magics"].magic2int = lambda magic: magic
+        stubs["xdis.unmarshal"].load_code = load_code
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(sys.modules, stubs):
+            source = Path(tmp, "main.pyc")
+            source.write_bytes(b"\xa7\x0d\x0d\x0a" + bytes(12) + b"body")
+            status, _ = quiet(pyinst_remap.main, ["dump", str(source), str(Path(tmp, "main.dat"))])
+        self.assertEqual(0, status)
+        self.assertEqual([(b"\xa7\x0d\x0d\x0a", b"body")], seen)
 
     def test_extract_writes_scripts_and_modules(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

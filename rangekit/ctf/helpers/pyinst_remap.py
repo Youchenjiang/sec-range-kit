@@ -36,6 +36,7 @@ from pathlib import Path
 
 COOKIE_MAGIC = b"MEI\x0c\x0b\x0a\x0b\x0e"
 COOKIE_SIZE = 88
+PYC_HEADER = 16  # Python 3.7 and later
 CODE = "__code__"
 FROZENSET = "__frozenset__"
 SLICE = "__slice__"  # Python 3.14 stores constant slices
@@ -168,9 +169,23 @@ def to_plain(value):
     return plain_scalar(value)
 
 
-def cmd_dump(args: argparse.Namespace) -> int:
-    from xdis.load import load_module
+def load_foreign(path: Path):
+    """Parse a .pyc with xdis' own reader.
 
+    Not xdis.load.load_module: for a .pyc of the running version it calls `marshal.loads`, and a
+    shuffled code object then crashes the interpreter.
+    """
+    from xdis.magics import magic2int
+    from xdis.unmarshal import load_code
+
+    with path.open("rb") as stream:
+        header = stream.read(PYC_HEADER)
+        if len(header) != PYC_HEADER:
+            raise ValueError("too short to be a .pyc")
+        return load_code(stream, magic2int(header[:4]), {})
+
+
+def cmd_dump(args: argparse.Namespace) -> int:
     source = Path(args.source)
     files = sorted(source.rglob("*.pyc")) if source.is_dir() else [source]
     base = source if source.is_dir() else source.parent
@@ -178,7 +193,7 @@ def cmd_dump(args: argparse.Namespace) -> int:
     for path in files:
         name = path.relative_to(base).with_suffix("").as_posix()
         try:
-            modules[name] = to_plain(load_module(str(path))[3])
+            modules[name] = to_plain(load_foreign(path))
         except Exception as exc:  # xdis raises many types on a damaged file; report it and go on
             print(f"skip {name}: {type(exc).__name__}: {exc}", file=sys.stderr)
     Path(args.output).write_bytes(marshal.dumps(modules, 2))
