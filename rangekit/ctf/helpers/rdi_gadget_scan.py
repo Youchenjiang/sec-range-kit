@@ -75,6 +75,7 @@ import argparse
 import re
 import subprocess
 import sys
+from typing import NamedTuple, Optional
 
 # ------------------------------------------------------------------ parsing
 HDR = re.compile(r"^([0-9a-f]{6,16}) <([^>]+)>:")
@@ -119,151 +120,179 @@ def writes_reg(mnem, ops, reg):
 
 
 # ------------------------------------------------------------------ store mode
+CLOBBERED = "X"
+
+
+class Store(NamedTuple):
+    kind: str
+    addr: int
+    func: str
+    base: str
+    disp: int
+    value_reg: str
+    dest_off: int
+    value_off: Optional[int]
+    ret_dist: Optional[int]
+    call: bool
+    branch: bool
+    second: bool
+
+
+def offset_of(group):
+    return int(group, 16) if group else 0
+
+
+def load_of(load_re, mnem, ops):
+    """(register, offset) for `mov REG,[src+off]`, else None."""
+    match = load_re.match(ops) if mnem == "mov" else None
+    return (match.group(1), offset_of(match.group(2))) if match else None
+
+
+def _store_sources(insns, i, load_re, offsets, base, value_reg, back):
+    """Scan back for the offsets the store's base and value came from.
+
+    Do NOT stop on branches: a NULL-check je between a pointer load and the store is fine since we
+    control the inputs. A call is a hard boundary.
+    """
+    dest = value = None
+    for j in range(i - 1, max(-1, i - back) - 1, -1):
+        mnem, ops = insns[j][1], insns[j][2]
+        if mnem == "call":
+            break
+        hit = load_of(load_re, mnem, ops)
+        if hit and hit[1] in offsets:
+            reg, off = hit
+            if reg == base and dest is None:
+                dest = off
+            if reg == value_reg and value is None:
+                value = off
+            continue
+        if dest is None and writes_reg(mnem, ops, base):
+            dest = CLOBBERED
+        if value is None and writes_reg(mnem, ops, value_reg):
+            value = CLOBBERED
+    return dest, value
+
+
+def _after_store(insns, i, fwd):
+    """(distance to ret, call seen, branch seen, second store seen) on the way from the store."""
+    call = branch = second = False
+    for k in range(i + 1, min(len(insns), i + fwd)):
+        mnem, ops = insns[k][1], insns[k][2]
+        second = second or (mnem == "mov" and bool(ANY_STORE_OPS.match(ops)))
+        call = call or mnem == "call"
+        branch = branch or mnem.startswith("j")
+        if mnem == "ret":
+            return k - i, call, branch, second
+    return None, call, branch, second
+
+
+def _store_at(insns, i, load_re, offsets, back, fwd):
+    addr, mnem, ops, func = insns[i]
+    match = STORE.match(ops) if mnem == "mov" else None
+    if not match:
+        return None
+    base, value_reg = match.group(1), match.group(3)
+    if base in ("rip", "rsp", "rbp"):
+        return None
+    dest, value = _store_sources(insns, i, load_re, offsets, base, value_reg, back)
+    if dest is None or dest == CLOBBERED:
+        return None
+    value = None if value == CLOBBERED else value
+    if value is not None and value != dest:
+        kind = "DUAL"
+    elif value_reg in FIXED:
+        kind = "FIXED"
+    else:
+        return None
+    return Store(kind, addr, func, base, offset_of(match.group(2)), value_reg, dest, value,
+                 *_after_store(insns, i, fwd))
+
+
 def scan_store(insns, src, offsets, back, fwd):
-    LD = mk_load_re(src)
+    load_re = mk_load_re(src)
+    found = (_store_at(insns, i, load_re, offsets, back, fwd) for i in range(len(insns)))
+    return [row for row in found if row]
 
-    def rdi_off(mnem, ops):
-        if mnem != "mov":
-            return None
-        m = LD.match(ops)
-        if not m:
-            return None
-        off = int(m.group(2), 16) if m.group(2) else 0
-        return (m.group(1), off) if off in offsets else None
 
-    out = []
-    for i, (addr, mnem, ops, fn) in enumerate(insns):
-        if mnem != "mov":
-            continue
-        m = STORE.match(ops)
-        if not m:
-            continue
-        base = m.group(1)
-        disp = int(m.group(2), 16) if m.group(2) else 0
-        srcreg = m.group(3)
-        if base in ("rip", "rsp", "rbp"):
-            continue
-        # base and value loaded from a controlled offset?  (scan back; do NOT break on
-        # branches -- a NULL-check je between a ptr load and the store is fine since we
-        # control inputs.  A call is a hard boundary.)
-        dl = vl = None
-        for j in range(i - 1, max(-1, i - back) - 1, -1):
-            m2, o2 = insns[j][1], insns[j][2]
-            if m2 == "call":
-                break
-            hit = rdi_off(m2, o2)
-            if hit:
-                r, off = hit
-                if r == base and dl is None:
-                    dl = off
-                if r == srcreg and vl is None:
-                    vl = off
-                continue
-            if dl is None and writes_reg(m2, o2, base):
-                dl = "X"
-            if vl is None and writes_reg(m2, o2, srcreg):
-                vl = "X"
-        if dl is None or dl == "X":
-            continue
-        if vl == "X":
-            vl = None
-        # forward: distance to ret, and any call / branch / 2nd store on the way
-        dist = None
-        icall = ibr = i2 = False
-        for k in range(i + 1, min(len(insns), i + fwd)):
-            m3, o3 = insns[k][1], insns[k][2]
-            if m3 == "mov" and ANY_STORE_OPS.match(o3):
-                i2 = True
-            if m3 == "call":
-                icall = True
-            if m3 == "jmp" or (m3.startswith("j") and m3 != "jmp"):
-                ibr = True
-            if m3 == "ret":
-                dist = k - i
-                break
-        kind = "DUAL" if (vl is not None and vl != dl) else ("FIXED" if srcreg in FIXED else None)
-        if kind is None:
-            continue
-        out.append((kind, addr, fn, base, disp, srcreg, dl, vl, dist, icall, ibr, i2))
-    return out
+def format_store(row):
+    value = f"[src+0x{row.value_off:x}]" if row.value_off is not None else row.value_reg
+    flags = [f"ret@+{row.ret_dist}" if row.ret_dist is not None else "NORET"]
+    seen = (("CALL", row.call), ("branch", row.branch), ("2ND-STORE", row.second))
+    flags += [name for name, on in seen if on]
+    return (f"0x{row.addr:x} <{row.func}> mov [{row.base}+0x{row.disp:x}],{row.value_reg} ; "
+            f"dest<-[src+0x{row.dest_off:x}] val<-{value}  {' '.join(flags)}")
+
+
+def is_clean(row):
+    """Reaches ret with no call and no second store."""
+    return row.ret_dist is not None and not row.call and not row.second
 
 
 def report_store(out):
-    def fmt(r):
-        k, addr, fn, base, disp, sr, dl, vl, dist, ic, ib, i2 = r
-        v = f"[src+0x{vl:x}]" if vl is not None else sr
-        fl = [("ret@+%d" % dist) if dist is not None else "NORET"]
-        if ic:
-            fl.append("CALL")
-        if ib:
-            fl.append("branch")
-        if i2:
-            fl.append("2ND-STORE")
-        return f"0x{addr:x} <{fn}> mov [{base}+0x{disp:x}],{sr} ; dest<-[src+0x{dl:x}] val<-{v}  {' '.join(fl)}"
-
-    dual = [r for r in out if r[0] == "DUAL"]
-    fix = [r for r in out if r[0] == "FIXED"]
-
-    def clean(r):
-        return r[8] is not None and not r[9] and not r[11]  # ret, no call, no 2nd store
-
-    cd = [r for r in dual if clean(r)]
-    cf = [r for r in fix if clean(r)]
-    print(f"\n[store] DUAL candidates {len(dual)}  (CLEAN single-store,ret,no-call: {len(cd)})")
-    for r in (cd or dual)[:60]:
-        print("   " + fmt(r))
-    if not cd:
+    dual = [r for r in out if r.kind == "DUAL"]
+    fix = [r for r in out if r.kind == "FIXED"]
+    clean_dual = [r for r in dual if is_clean(r)]
+    clean_fix = [r for r in fix if is_clean(r)]
+    print(f"\n[store] DUAL candidates {len(dual)}  (CLEAN single-store,ret,no-call: {len(clean_dual)})")
+    for row in (clean_dual or dual)[:60]:
+        print("   " + format_store(row))
+    if not clean_dual:
         print("   -> NO clean dual-field store-what-where gadget")
-    print(f"\n[store] FIXED-value candidates {len(fix)}  (CLEAN: {len(cf)})")
-    for r in cf[:40]:
-        print("   " + fmt(r))
-    if not cf:
+    print(f"\n[store] FIXED-value candidates {len(fix)}  (CLEAN: {len(clean_fix)})")
+    for row in clean_fix[:40]:
+        print("   " + format_store(row))
+    if not clean_fix:
         print("   -> NO clean fixed-value store gadget")
 
 
 # ------------------------------------------------------------------ cop mode
+INDIRECT = re.compile(r"^(?:jmp|call)\s+(\w+)$")
+THUNK = re.compile(r"^(?:jmp|call)\s+[0-9a-f]+ <__x86_indirect_thunk_(\w+)>$")
+
+
+def indirect_targets(mnem, ops):
+    """Registers an instruction dispatches through, directly or by a retpoline thunk."""
+    full = (mnem + " " + ops).strip()
+    matches = (INDIRECT.match(full), THUNK.match(full))
+    return [m.group(1) for m in matches if m]
+
+
+def _cop_window(insns, i, src, func_reg, load_re, offsets, fwd):
+    """(source offset, index of the dispatch) for the window opened by the load at i, else None."""
+    src_off = None
+    for j in range(i + 1, min(i + fwd, len(insns))):
+        mnem, ops = insns[j][1], insns[j][2]
+        targets = indirect_targets(mnem, ops)
+        if func_reg in targets:
+            return (src_off, j) if src_off in offsets else None
+        reload = load_of(load_re, mnem, ops)
+        if reload and reload[0] == src and src_off is None:
+            src_off = reload[1]
+            continue
+        if writes_reg(mnem, ops, func_reg) or targets:
+            return None
+    return None
+
+
+def _cop_at(insns, i, src, load_re, offsets, fwd):
+    addr, mnem, ops, func = insns[i]
+    first = load_of(load_re, mnem, ops)
+    if not first or first[0] == src or first[1] not in offsets:
+        return None
+    func_reg, func_off = first
+    window = _cop_window(insns, i, src, func_reg, load_re, offsets, fwd)
+    if not window:
+        return None
+    src_off, end = window
+    seq = [(insns[k][1] + " " + insns[k][2]).strip() for k in range(i, end + 1)]
+    return addr, func, func_reg, func_off, src_off, seq
+
+
 def scan_cop(insns, src, offsets, fwd):
-    LD = mk_load_re(src)
-    rdiLD = re.compile(r"^%s,(?:[QD]WORD PTR )?\[%s(?:\+0x([0-9a-f]+))?\]$" % (re.escape(src), re.escape(src)))
-    indir = re.compile(r"^(?:jmp|call)\s+(\w+)$")
-    thunk = re.compile(r"^(?:jmp|call)\s+[0-9a-f]+ <__x86_indirect_thunk_(\w+)>$")
-    out = []
-    for i, (addr, mnem, ops, fn) in enumerate(insns):
-        if mnem != "mov":
-            continue
-        m0 = LD.match(ops)
-        if not m0:
-            continue
-        func = m0.group(1)
-        fa = int(m0.group(2), 16) if m0.group(2) else 0
-        if func == src or fa not in offsets:
-            continue
-        rdi_set = False
-        rb = None
-        for j in range(i + 1, min(i + fwd, len(insns))):
-            mj, oj = insns[j][1], insns[j][2]
-            mi = indir.match(mj + " " + oj if False else oj) if mj in ("jmp", "call") else None
-            # build "mnem ops" for indir/thunk matching
-            full = (mj + " " + oj).strip()
-            mi = indir.match(full)
-            mt = thunk.match(full)
-            used = (mi and mi.group(1) == func) or (mt and mt.group(1) == func)
-            if used:
-                if rdi_set and rb in offsets:
-                    out.append(
-                        (addr, fn, func, fa, rb, [(insns[k][1] + " " + insns[k][2]).strip() for k in range(i, j + 1)])
-                    )
-                break
-            mr = rdiLD.match(oj) if mj == "mov" else None
-            if mr and not rdi_set:
-                rb = int(mr.group(1), 16) if mr.group(1) else 0
-                rdi_set = True
-                continue
-            if writes_reg(mj, oj, func):
-                break
-            if mi or mt:
-                break  # a different indirect ends the window
-    return out
+    load_re = mk_load_re(src)
+    found = (_cop_at(insns, i, src, load_re, offsets, fwd) for i in range(len(insns)))
+    return [row for row in found if row]
 
 
 def report_cop(out):
@@ -277,38 +306,51 @@ def report_cop(out):
 
 
 # ------------------------------------------------------------------ pivot mode
+def _direct_pivot(rsp_re, mnem, ops, offsets):
+    """mov / xchg / add rsp,[src+off]"""
+    match = rsp_re.match(ops) if mnem in ("mov", "xchg", "add") else None
+    if not match or offset_of(match.group(1)) not in offsets:
+        return None
+    return f"{mnem} rsp,[src+0x{offset_of(match.group(1)):x}]"
+
+
+def _two_step_pivot(insns, i, load_re, offsets, fwd):
+    """mov REG,[src+off] ; ... ; mov rsp,REG"""
+    hit = load_of(load_re, insns[i][1], insns[i][2])
+    if not hit or hit[1] not in offsets:
+        return None
+    reg, off = hit
+    for k in range(i + 1, min(i + fwd, len(insns))):
+        mnem, ops = insns[k][1], insns[k][2]
+        if mnem == "mov" and ops == f"rsp,{reg}":
+            return f"mov {reg},[src+0x{off:x}] ; mov rsp,{reg}"
+        if writes_reg(mnem, ops, reg) or mnem in ("call", "jmp", "ret"):
+            break
+    return None
+
+
+def _push_pop_pivot(insns, i):
+    """push REG ; pop rsp   (REG must trace to a controlled load - rare; reported raw)"""
+    mnem, ops = insns[i][1], insns[i][2]
+    if mnem != "push" or i + 1 >= len(insns):
+        return None
+    following = insns[i + 1]
+    if following[1] == "pop" and following[2].strip() == "rsp":
+        return f"push {ops.strip()} ; pop rsp"
+    return None
+
+
 def scan_pivot(insns, src, offsets, fwd):
     """Find stack pivots whose new rsp traces to a controlled [src+off]."""
-    LD = mk_load_re(src)
+    load_re = mk_load_re(src)
+    rsp_re = re.compile(r"^rsp,(?:[QD]WORD PTR )?\[%s(?:\+0x([0-9a-f]+))?\]$" % re.escape(src))
     out = []
-    for i, (addr, mnem, ops, fn) in enumerate(insns):
-        hit = None
-        # direct:  mov rsp,[src+off]   |   xchg rsp,[src+off]   |   add rsp,[src+off]
-        m = re.match(r"^rsp,(?:[QD]WORD PTR )?\[%s(?:\+0x([0-9a-f]+))?\]$" % re.escape(src), ops)
-        if mnem in ("mov", "xchg", "add") and m:
-            off = int(m.group(1), 16) if m.group(1) else 0
-            if off in offsets:
-                hit = f"{mnem} rsp,[src+0x{off:x}]"
-        # two-step: mov REG,[src+off] ; ... ; mov rsp,REG
-        if not hit and mnem == "mov":
-            ml = LD.match(ops)
-            if ml and (int(ml.group(2), 16) if ml.group(2) else 0) in offsets:
-                reg = ml.group(1)
-                off = int(ml.group(2), 16) if ml.group(2) else 0
-                for k in range(i + 1, min(i + fwd, len(insns))):
-                    mk, ok = insns[k][1], insns[k][2]
-                    if mk == "mov" and ok == f"rsp,{reg}":
-                        hit = f"mov {reg},[src+0x{off:x}] ; mov rsp,{reg}"
-                        break
-                    if writes_reg(mk, ok, reg) or mk in ("call", "jmp", "ret"):
-                        break
-        # push REG ; pop rsp   (REG must trace to controlled load - rare; report raw)
-        if not hit and mnem == "push":
-            reg = ops.strip()
-            if i + 1 < len(insns) and insns[i + 1][1] == "pop" and insns[i + 1][2].strip() == "rsp":
-                hit = f"push {reg} ; pop rsp"
+    for i, (addr, mnem, ops, func) in enumerate(insns):
+        hit = (_direct_pivot(rsp_re, mnem, ops, offsets)
+               or _two_step_pivot(insns, i, load_re, offsets, fwd)
+               or _push_pop_pivot(insns, i))
         if hit:
-            out.append((addr, fn, hit))
+            out.append((addr, func, hit))
     return out
 
 
