@@ -68,7 +68,8 @@ $env:PLAT_TOKEN = '...'   # set in the same shell; the value is never logged
 ```
 
 - It waits for the actual next prompt keyword at each step (never guesses from a silent gap), serves the
-  exploit over HTTP for the "give me a url" mode, and auto-runs `/tmp/<file>` when dropped into a shell.
+  exploit over HTTP for the "give me a url" mode (under a random path, so others on the VPN cannot fetch
+  it), and auto-runs `/tmp/<file>` when dropped into a shell.
 - Test your protocol handling offline first with `helpers/remote_pwn_mock.py <port> <variant>` (variants:
   url/size/base64/gzip/shell/slow/unknown) so you never spend a real launch on a script bug.
 - Gotcha: many CTF VPNs isolate peers, so the challenge host may not reach your client IP for the URL

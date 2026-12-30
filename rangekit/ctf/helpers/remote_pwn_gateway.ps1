@@ -13,7 +13,8 @@
 
   Exploit-delivery modes it recognises and handles, in priority order:
     - "exploit url" / "url"      -> serves the exploit over HTTP from -ServeBindIP:-ServePort and sends
-                                    that URL; when the gateway then drops you into a shell with the file
+                                    that URL (with a random path part; any other path gets 404, so
+                                    other teams on the VPN cannot download it); when the gateway then drops you into a shell with the file
                                     already downloaded, auto-runs it (-RunCmd).
     - "gzip"/"gunzip"/"compressed" -> sends gzip+base64 of the exploit on one line.
     - "size ... bytes/first"     -> sends the byte length, then the raw bytes.
@@ -86,11 +87,13 @@ if ($ExploitGzPath -and (Test-Path $ExploitGzPath)) {
 # ---------- logging with secret redaction ----------
 $script:log = New-Object System.Text.StringBuilder
 $script:secretToRedact = $null
+# any "word{...}" counts as a candidate, whatever the event's prefix is
+$FlagPattern = '[A-Za-z0-9_]{3,}\{[^\s}]*\}'
 function Redact($s) {
     if ($script:secretToRedact -and $s) { return $s.Replace($script:secretToRedact, "[REDACTED]") }
     return $s
 }
-function Log($s) { $r = Redact $s; [void]$script:log.AppendLine($r); Write-Output $r }
+function Log($s) { $r = Redact $s; [void]$script:log.AppendLine($r); Write-Host $r }
 function Flush-Log { $script:log.ToString() | Out-File -FilePath $LogPath -Encoding utf8 }
 
 # ---------- HTTP server for the "exploit url" mode ----------
@@ -102,37 +105,45 @@ if ([string]::IsNullOrEmpty($ServeBindIP)) {
 $serveJob = $null
 $exploitUrl = $null
 if ($ServeBindIP) {
+    $urlPath = "/$([guid]::NewGuid().ToString('N'))/$ServeFileName"
     $serveJob = Start-Job -ScriptBlock {
-        param($BindIP, $Port, $Bytes)
+        param($BindIP, $Port, $Bytes, $UrlPath)
         $l = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Parse($BindIP), $Port)
         $l.Start()
         while ($true) {
-            $c = $l.AcceptTcpClient(); $s = $c.GetStream()
-            Start-Sleep -Milliseconds 100
-            if ($s.DataAvailable) { $b = New-Object byte[] 4096; [void]$s.Read($b, 0, $b.Length) }
-            $h = "HTTP/1.1 200 OK`r`nContent-Type: application/octet-stream`r`nContent-Length: $($Bytes.Length)`r`nConnection: close`r`n`r`n"
+            # AcceptTcpClient blocks inside .NET and can hang Stop-Job, so wait for a client first
+            if (-not $l.Pending()) { Start-Sleep -Milliseconds 100; continue }
+            $c = $l.AcceptTcpClient(); $s = $c.GetStream(); $s.ReadTimeout = 3000
+            $b = New-Object byte[] 4096; $n = 0
+            try { $n = $s.Read($b, 0, $b.Length) } catch [System.IO.IOException] { $n = 0 }
+            $request = [System.Text.Encoding]::ASCII.GetString($b, 0, $n)
+            if ($request.StartsWith("GET $UrlPath ")) { $body = $Bytes; $status = '200 OK' }
+            else { $body = New-Object byte[] 0; $status = '404 Not Found' }
+            $h = "HTTP/1.1 $status`r`nContent-Type: application/octet-stream`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n"
             $hb = [System.Text.Encoding]::ASCII.GetBytes($h)
-            $s.Write($hb, 0, $hb.Length); $s.Write($Bytes, 0, $Bytes.Length); $s.Flush()
+            $s.Write($hb, 0, $hb.Length); $s.Write($body, 0, $body.Length); $s.Flush()
             Start-Sleep -Milliseconds 200; $c.Close()
         }
-    } -ArgumentList $ServeBindIP, $ServePort, $exploitBytes
+    } -ArgumentList $ServeBindIP, $ServePort, $exploitBytes, $urlPath
     Start-Sleep -Milliseconds 400
-    $exploitUrl = "http://$ServeBindIP`:$ServePort/$ServeFileName"
+    $exploitUrl = "http://$ServeBindIP`:$ServePort$urlPath"
     Log "[*] exploit HTTP server on $exploitUrl (job $($serveJob.Id))"
 } else {
     Log "[!] no VPN adapter matched /$ServeAdapterRegex/ and -ServeBindIP not given; 'exploit url' mode disabled"
 }
 
 # ---------- PoW ----------
-function Solve-Pow([string]$prefix) {
-    if ($PowSolverPy -and (Test-Path $PowSolverPy)) {
-        foreach ($py in @('python3', 'python')) {
-            try {
-                $out = & $py -I $PowSolverPy $prefix 2>&1
-                foreach ($ln in $out) { if ($ln -match '(\d{3,})') { return [int64]$Matches[1] } }
-            } catch { }
-        }
+function Invoke-ExternalPow([string]$prefix) {
+    foreach ($py in @('python3', 'python')) {
+        try {
+            $out = & $py -I $PowSolverPy $prefix 2>&1
+            foreach ($ln in $out) { if ($ln -match '^\s*(?:answer:\s*)?(\d+)\s*$') { return [int64]$Matches[1] } }
+        } catch { Log "[*] PoW solver with $py failed: $($_.Exception.Message)" }
     }
+    return $null
+}
+
+function Find-PowAnswer([string]$prefix) {
     $need = $PowZeroHexChars
     $sha = [System.Security.Cryptography.SHA256]::Create()
     $pb = [System.Text.Encoding]::ASCII.GetBytes($prefix)
@@ -143,6 +154,14 @@ function Solve-Pow([string]$prefix) {
         $hex = [BitConverter]::ToString($sha.ComputeHash($buf)).Replace('-', '').Substring(0, $need)
         if ($hex -eq ('0' * $need)) { return $i }
     }
+}
+
+function Solve-Pow([string]$prefix) {
+    if ($PowSolverPy -and (Test-Path $PowSolverPy)) {
+        $answer = Invoke-ExternalPow $prefix
+        if ($null -ne $answer) { return $answer }
+    }
+    return Find-PowAnswer $prefix
 }
 
 # ---------- IO ----------
@@ -201,34 +220,39 @@ function Upload-ViaShell($stream, [byte[]]$gz) {
     Send-Line $stream ($RunCmd -f $ServeFileName); $script:autoRan = $true
 }
 
+function Send-Reply($stream, [string]$line) {
+    switch -regex ($line) {
+        '^!raw$'   { Send-Raw $stream $exploitBytes; Log "[*] sent raw ($($exploitBytes.Length))" }
+        '^!b64$'   { Send-Line $stream ([Convert]::ToBase64String($exploitBytes)); Log "[*] sent base64" }
+        '^!gzb64$' { Send-Line $stream ([Convert]::ToBase64String($gzBytes)); Log "[*] sent gzip+base64" }
+        '^!len$'   { Send-Line $stream ([string]$exploitBytes.Length); Log "[*] sent length" }
+        '^!url$'   { if ($exploitUrl) { Send-Line $stream $exploitUrl; Log "[*] sent url $exploitUrl" } else { Log "[!] no url server" } }
+        '^!shell$' { Upload-ViaShell $stream $gzBytes }
+        default    { Send-Line $stream $line; Log "[*] sent literal line" }
+    }
+}
+
 function Manual-Passthrough($stream, $client) {
     Log "=== MANUAL PASS-THROUGH (helpers: !raw !b64 !gzb64 !len !url !shell !quit) ==="
     while ($true) {
         $r = Read-Quiet $stream 800 3000
         if ($r.Length -gt 0) { Log "--- server ---"; Log $r }
-        if ($r -match 'EOF\{[^\s}]*\}|flag\{[^\s}]*\}|[A-Za-z0-9_]{3,}\{[^\s}]*\}') { Log "[*] FLAG CANDIDATE: $($Matches[0])"; return }
+        if ($r -match $FlagPattern) { Log "[*] FLAG CANDIDATE: $($Matches[0])"; return }
         if (-not $client.Connected) { Log "[!] closed by remote"; return }
         if (Maybe-Auto $stream $r) { continue }
         if ($NonInteractive) { Log "[*] NonInteractive: ending pass-through"; return }
         $line = Read-Host "reply (or !raw/!b64/!gzb64/!len/!url/!shell/!quit)"
-        switch -regex ($line) {
-            '^!quit$'  { return }
-            '^!raw$'   { Send-Raw $stream $exploitBytes; Log "[*] sent raw ($($exploitBytes.Length))" }
-            '^!b64$'   { Send-Line $stream ([Convert]::ToBase64String($exploitBytes)); Log "[*] sent base64" }
-            '^!gzb64$' { Send-Line $stream ([Convert]::ToBase64String($gzBytes)); Log "[*] sent gzip+base64" }
-            '^!len$'   { Send-Line $stream ([string]$exploitBytes.Length); Log "[*] sent length" }
-            '^!url$'   { if ($exploitUrl) { Send-Line $stream $exploitUrl; Log "[*] sent url $exploitUrl" } else { Log "[!] no url server" } }
-            '^!shell$' { Upload-ViaShell $stream $gzBytes }
-            default    { Send-Line $stream $line; Log "[*] sent literal line" }
-        }
+        if ($line -eq '!quit') { return }
+        Send-Reply $stream $line
     }
 }
 
 # ============================================================
 Log "=== connect $(Get-Date -Format 'HH:mm:ss') to $HostName`:$Port ==="
 $client = New-Object System.Net.Sockets.TcpClient; $client.ReceiveTimeout = 25000
+try {
 try { $client.Connect($HostName, $Port); $stream = $client.GetStream() }
-catch { Log "[!] FATAL connect: $($_.Exception.Message)"; Flush-Log; if ($serveJob) { Stop-Job $serveJob -EA SilentlyContinue | Out-Null; Remove-Job $serveJob -Force -EA SilentlyContinue | Out-Null }; exit 1 }
+catch { Log "[!] FATAL connect: $($_.Exception.Message)"; exit 1 }
 Log "[*] exploit: $($exploitBytes.Length) raw / $($gzBytes.Length) gzip"
 
 $buf = Read-Quiet $stream 1500 10000
@@ -247,8 +271,8 @@ if ($PowPrefixRegex -and $buf -match $PowPrefixRegex) {
 # 2) credential
 if ($CredPromptRegex -and $buf -match $CredPromptRegex) {
     if (-not $CredEnvVar -or -not (Test-Path "env:$CredEnvVar") -or [string]::IsNullOrEmpty((Get-Item "env:$CredEnvVar").Value)) {
-        Log "[!] gateway asked for a credential but env:$CredEnvVar is not set -- stopping"; Flush-Log
-        if ($serveJob) { Stop-Job $serveJob -EA SilentlyContinue | Out-Null; Remove-Job $serveJob -Force -EA SilentlyContinue | Out-Null }; exit 1
+        Log "[!] gateway asked for a credential but env:$CredEnvVar is not set -- stopping"
+        exit 1
     }
     $cred = (Get-Item "env:$CredEnvVar").Value
     $script:secretToRedact = $cred
@@ -289,10 +313,12 @@ if (-not $sent) {
     $r3 = Read-Quiet $stream 4000 45000; Log "--- extended wait ---"; Log $r3
     if (Maybe-Auto $stream $r3) { $r3 += (Read-Quiet $stream 3000 20000); Log "--- after auto-run ---"; Log $r3 }
     $all = $buf + $r2 + $r3
-    if ($all -match 'EOF\{[^\s}]*\}|flag\{[^\s}]*\}|[A-Za-z0-9_]{3,}\{[^\s}]*\}') { Log "[*] FLAG CANDIDATE: $($Matches[0])" }
+    if ($all -match $FlagPattern) { Log "[*] FLAG CANDIDATE: $($Matches[0])" }
     else { Manual-Passthrough $stream $client }
 }
-
-Flush-Log
-Log "=== saved log to $LogPath ==="
-if ($serveJob) { Stop-Job $serveJob -EA SilentlyContinue | Out-Null; Remove-Job $serveJob -Force -EA SilentlyContinue | Out-Null }
+} finally {
+    # also reached on an error or a dropped connection
+    Log "=== saved log to $LogPath ==="
+    Flush-Log
+    if ($serveJob) { Stop-Job $serveJob -EA SilentlyContinue | Out-Null; Remove-Job $serveJob -Force -EA SilentlyContinue | Out-Null }
+}

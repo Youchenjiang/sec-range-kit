@@ -1,10 +1,24 @@
-﻿import hashlib
+#!/usr/bin/env python3
+"""Find the number whose SHA256(prefix + number) starts with POW_ZEROS (default 6) hex zeros.
+
+    python3 -I pow_solve.py <prefix>
+"""
+import hashlib
 import os
 import sys
 
-prefix = sys.argv[1]
-zeros = int(os.environ.get("POW_ZEROS", "6"))
-i = 0
-while not hashlib.sha256((prefix + str(i)).encode()).hexdigest().startswith("0" * zeros):
-    i += 1
-print("answer:", i)
+
+def main(argv: list) -> int:
+    if len(argv) != 2:
+        print(__doc__, file=sys.stderr)
+        return 2
+    target = "0" * int(os.environ.get("POW_ZEROS", "6"))
+    number = 0
+    while not hashlib.sha256((argv[1] + str(number)).encode()).hexdigest().startswith(target):
+        number += 1
+    print("answer:", number)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
