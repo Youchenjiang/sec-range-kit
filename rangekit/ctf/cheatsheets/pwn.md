@@ -52,3 +52,26 @@ one_gadget ./libc.so.6
 
 - Unknown libc from a leak: libc.rip (online) with two leaked symbol offsets.
 - Heap challenges: identify the glibc version first (tcache since 2.26, safe-linking since 2.32).
+
+## Launch-gated remote (PoW + token + exploit upload over nc)
+
+Some pwn challenges sit behind a `nc host:port` gateway: solve a proof-of-work, hand over a per-team
+token, confirm a launch, then deliver the exploit (raw bytes / base64 / size-prefixed / "give me a URL"
+/ a bare VM shell) before a short per-session timeout. Drive all of it with
+`helpers/remote_pwn_gateway.ps1` (Windows-side; connects over the VPN that only the host can reach):
+
+```powershell
+$env:PLAT_TOKEN = '...'   # set in the same shell; the value is never logged
+.\remote_pwn_gateway.ps1 -HostName 10.0.0.5 -Port 31337 -ExploitPath .\exploit `
+    -PowZeroHexChars 6 -CredPromptRegex 'token' -CredEnvVar PLAT_TOKEN `
+    -ServeBindIP 10.0.0.9 -ServePort 8899     # ServeBindIP = an IP the challenge host can reach back
+```
+
+- It waits for the actual next prompt keyword at each step (never guesses from a silent gap), serves the
+  exploit over HTTP for the "give me a url" mode (under a random path, so others on the VPN cannot fetch
+  it), and auto-runs `/tmp/<file>` when dropped into a shell.
+- Test your protocol handling offline first with `helpers/remote_pwn_mock.py <port> <variant>` (variants:
+  url/size/base64/gzip/shell/slow/unknown) so you never spend a real launch on a script bug.
+- Gotcha: many CTF VPNs isolate peers, so the challenge host may not reach your client IP for the URL
+  mode (connection reset) — then serve from a reachable box or a tunnel, not your own VPN address.
+- `helpers/pow_solve.py <prefix>` is a standalone fast SHA256-zero-prefix PoW solver (honours `POW_ZEROS`).

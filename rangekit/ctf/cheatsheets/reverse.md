@@ -17,6 +17,7 @@ upx -d chall                             # "UPX!" in strings: unpack first
 | .NET (`file` says Mono/.Net assembly) | dnSpyEx: decompiles to C#, can edit and re-run |
 | Java `.jar` / Android `.apk` | `jadx-gui` / unzip + `jd-gui` |
 | Python `.pyc` / PyInstaller exe | `pyinstxtractor.py` then `pycdc` / `decompyle3` |
+| PyInstaller, but even the bundled standard library decompiles to nonsense | shuffled opcodes: `rangekit/ctf/helpers/pyinst_remap.py` (extract, dump, remap; runs nothing from the target) |
 | Quick look | `r2 -A chall` then `afl`, `pdf @ main`, `iz` (strings) |
 
 ## Dynamic (gdb + pwndbg)
