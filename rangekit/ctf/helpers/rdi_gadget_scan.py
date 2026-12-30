@@ -54,40 +54,36 @@ Each store line ends with flags describing the path from the store to the next r
 A USABLE store gadget is a DUAL (or FIXED) line that is ret@+N with NO CALL and NO
 2ND-STORE.  The tool prints the CLEAN count per category.
 
-WORKED EXAMPLE -- a kernel module with no usable gadget (decisive negative)
----------------------------------------------------------------------------
-  python3 rdi_gadget_scan.py vm.txt --mode all        # src=rdi, offsets {0,8}
-    [store] DUAL  552  (CLEAN single-store,ret,no-call: 0)  # every DUAL is a list_del pair
-    [store] FIXED  79  (CLEAN: 0)
-    [cop]   double-load dispatcher candidates: 0
-    [pivot] stack-pivot candidates: 0
-  => PC control was real (call(func), rdi -> 2 controlled qwords), but this build has NO
-     clean store-what-where, NO double-load COP dispatcher to commit_creds, NO stack pivot,
-     and there is NO leak.  commit_creds(init_cred) is out (no control of the rdi *value*),
-     modprobe_path is out (no store gadget), ROP is out (no pivot).  A complete, evidence-
-     backed "unbridgeable", not "we gave up."
+LIMITS (check every hit by hand, and do not read "none found" as proof)
+-----------------------------------------------------------------------
+  * Register aliases are not tracked: a write to eax is not seen as a write to rax.
+  * A source register reloaded from itself (mov rdi,[rdi]) is still treated as your buffer
+    in store mode.
+  * Only `mov` stores are recognised.
 
 Everything is a read-only static scan.  It never runs the target.
-Written for a kernel-module pwn challenge; generalized for reuse.
 """
 
 import argparse
+import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 from typing import NamedTuple, Optional
 
 # ------------------------------------------------------------------ parsing
-HDR = re.compile(r"^([0-9a-f]{6,16}) <([^>]+)>:")
+HDR = re.compile(r"^([0-9a-f]{1,16}) <([^>]+)>:")
 # objdump line: "ffffffff81000abc:\t48 8b 07\tmov    rax,QWORD PTR [rdi]"
-LINE = re.compile(r"^\s*([0-9a-f]{6,16}):\t([0-9a-f ]+)\t(\S+)\s*(.*)$")
+LINE = re.compile(r"^\s*([0-9a-f]{1,16}):\t([0-9a-f ]+)\t(\S+)(.*)$")
 
 
 def load_insns(path):
     """Return list of (addr, mnem, ops, func_name)."""
     insns = []
     cur = "?"
-    with open(path, errors="replace") as f:
+    with open(path, encoding="utf-8", errors="replace") as f:  # NOSONAR  # skipcq: PTC-W6004
         for ln in f:
             h = HDR.match(ln)
             if h:
@@ -112,9 +108,17 @@ ANY_STORE_OPS = re.compile(r"^(?:[QD]WORD PTR )?\[")
 FIXED = {"rsi", "rdx", "rcx", "esi", "edx", "ecx", "r8", "r9", "r8d", "r9d"}
 
 
+NO_WRITE = frozenset({"cmp", "test", "push", "bt", "call", "jmp"})
+
+
+def is_return(mnem, ops):
+    """`ret`, or the jump to the return thunk that mitigated kernels use instead."""
+    return mnem == "ret" or (mnem == "jmp" and ops.endswith("<__x86_return_thunk>"))
+
+
 def writes_reg(mnem, ops, reg):
     """True if this (non-store) insn writes `reg` as its destination operand."""
-    if mnem == "mov" and ANY_STORE_OPS.match(ops):
+    if mnem in NO_WRITE or (mnem == "mov" and ANY_STORE_OPS.match(ops)):
         return False
     return ops.split(",")[0].strip() == reg
 
@@ -155,9 +159,9 @@ def _store_sources(insns, i, load_re, offsets, base, value_reg, back):
     control the inputs. A call is a hard boundary.
     """
     dest = value = None
-    for j in range(i - 1, max(-1, i - back) - 1, -1):
+    for j in range(i - 1, max(0, i - back) - 1, -1):
         mnem, ops = insns[j][1], insns[j][2]
-        if mnem == "call":
+        if mnem == "call" or insns[j][3] != insns[i][3]:
             break
         hit = load_of(load_re, mnem, ops)
         if hit and hit[1] in offsets:
@@ -179,11 +183,13 @@ def _after_store(insns, i, fwd):
     call = branch = second = False
     for k in range(i + 1, min(len(insns), i + fwd)):
         mnem, ops = insns[k][1], insns[k][2]
+        if insns[k][3] != insns[i][3]:
+            break
+        if is_return(mnem, ops):
+            return k - i, call, branch, second
         second = second or (mnem == "mov" and bool(ANY_STORE_OPS.match(ops)))
         call = call or mnem == "call"
         branch = branch or mnem.startswith("j")
-        if mnem == "ret":
-            return k - i, call, branch, second
     return None, call, branch, second
 
 
@@ -264,13 +270,16 @@ def _cop_window(insns, i, src, func_reg, load_re, offsets, fwd):
     for j in range(i + 1, min(i + fwd, len(insns))):
         mnem, ops = insns[j][1], insns[j][2]
         targets = indirect_targets(mnem, ops)
+        if insns[j][3] != insns[i][3]:
+            return None
         if func_reg in targets:
             return (src_off, j) if src_off in offsets else None
         reload = load_of(load_re, mnem, ops)
         if reload and reload[0] == src and src_off is None:
             src_off = reload[1]
             continue
-        if writes_reg(mnem, ops, func_reg) or targets:
+        clobbered = writes_reg(mnem, ops, func_reg) or writes_reg(mnem, ops, src)
+        if clobbered or targets or mnem == "call" or is_return(mnem, ops):
             return None
     return None
 
@@ -322,6 +331,8 @@ def _two_step_pivot(insns, i, load_re, offsets, fwd):
     reg, off = hit
     for k in range(i + 1, min(i + fwd, len(insns))):
         mnem, ops = insns[k][1], insns[k][2]
+        if insns[k][3] != insns[i][3]:
+            break
         if mnem == "mov" and ops == f"rsp,{reg}":
             return f"mov {reg},[src+0x{off:x}] ; mov rsp,{reg}"
         if writes_reg(mnem, ops, reg) or mnem in ("call", "jmp", "ret"):
@@ -363,7 +374,28 @@ def report_pivot(out):
 
 
 # ------------------------------------------------------------------ main
-def main():
+def disassemble(elf, listing):
+    """Write objdump's Intel listing of the ELF's .text into the file at `listing`."""
+    tool = shutil.which("objdump")
+    if not tool:
+        raise OSError("objdump not found on PATH")
+    target = os.path.abspath(elf)  # absolute, so a name starting with '-' is not read as an option
+    if not os.path.isfile(target):
+        raise OSError(f"no such file: {elf}")
+    with open(listing, "w", encoding="utf-8") as stream:
+        subprocess.run([tool, "-d", "-M", "intel", "-j", ".text", target], stdout=stream, check=True)  # NOSONAR
+
+
+def read_input(path, is_elf):
+    if not is_elf:
+        return load_insns(path)
+    with tempfile.TemporaryDirectory() as tmp:
+        listing = os.path.join(tmp, "disasm.txt")
+        disassemble(path, listing)
+        return load_insns(listing)
+
+
+def parse_args(argv):
     ap = argparse.ArgumentParser(description="Find privesc gadgets reachable from a controlled call.")
     ap.add_argument("input", help="objdump Intel-syntax text file, OR an ELF with --objdump")
     ap.add_argument("--objdump", action="store_true", help="input is an ELF; run objdump -d -M intel -j .text")
@@ -374,16 +406,20 @@ def main():
     ap.add_argument("--offsets", default="0,8", help="comma hex offsets under src you control, e.g. 0,8,10")
     ap.add_argument("--back", type=int, default=10, help="store: insns to look back for the loads")
     ap.add_argument("--fwd", type=int, default=40, help="insns to look forward (ret / indirect)")
-    a = ap.parse_args()
+    return ap.parse_args(argv)
+
+
+def main(argv=None):
+    a = parse_args(argv)
     offsets = {int(x, 16) for x in a.offsets.split(",") if x.strip() != ""}
-
-    path = a.input
-    if a.objdump:
-        path = "/tmp/_rdi_gadget_disasm.txt"
-        with open(path, "w") as f:
-            subprocess.run(["objdump", "-d", "-M", "intel", "-j", ".text", a.input], stdout=f, check=True)
-
-    insns = load_insns(path)
+    try:
+        insns = read_input(a.input, a.objdump)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    if not insns:
+        print("error: no instructions read; expected `objdump -d -M intel` output", file=sys.stderr)
+        return 1
     shown = ",".join(f"0x{o:x}" for o in sorted(offsets))
     sys.stderr.write(f"[*] {len(insns)} instructions ; src={a.src} ; controlled offsets={{{shown}}}\n")
 
@@ -393,7 +429,8 @@ def main():
         report_cop(scan_cop(insns, a.src, offsets, a.fwd))
     if a.mode in ("pivot", "all"):
         report_pivot(scan_pivot(insns, a.src, offsets, a.fwd))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
