@@ -57,7 +57,7 @@ def show_payload(cookie: str) -> str:
 
 def matching_format(key: bytes, signed: bytes, signature: bytes) -> str | None:
     # not our choice of hash: this reproduces how Starlette derives its signing key
-    starlette = hashlib.sha1(b"itsdangerous.Signer" + b"signer" + key).digest()  # NOSONAR  # skipcq: BAN-B324
+    starlette = hashlib.sha1(b"itsdangerous.Signer" + b"signer" + key).digest()  # NOSONAR  # skipcq
     if hmac.compare_digest(hmac.digest(starlette, signed, "sha1"), signature):
         return "starlette"
     flask = hmac.digest(key, b"cookie-session", "sha1")

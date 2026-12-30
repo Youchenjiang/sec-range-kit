@@ -62,7 +62,8 @@ class CopTests(unittest.TestCase):
 
 
 class InputTests(unittest.TestCase):
-    def run_main(self, text: str):
+    @staticmethod
+    def run_main(text: str):
         with tempfile.TemporaryDirectory() as tmp:
             listing = Path(tmp, "vm.txt")
             listing.write_text(text, encoding="utf-8")

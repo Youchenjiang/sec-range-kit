@@ -76,7 +76,7 @@ from typing import NamedTuple, Optional
 # ------------------------------------------------------------------ parsing
 HDR = re.compile(r"^([0-9a-f]{1,16}) <([^>]+)>:")
 # objdump line: "ffffffff81000abc:\t48 8b 07\tmov    rax,QWORD PTR [rdi]"
-LINE = re.compile(r"^\s*([0-9a-f]{1,16}):\t([0-9a-f ]+)\t(\S+)(.*)$")
+LINE = re.compile(r"^\s*([0-9a-f]{1,16}):\t[0-9a-f ]+\t(\S+(?: .*)?)$")
 
 
 def load_insns(path):
@@ -92,15 +92,16 @@ def load_insns(path):
             m = LINE.match(ln)
             if not m:
                 continue
-            ops = m.group(4).split("#")[0].strip()  # strip trailing comment
-            insns.append((int(m.group(1), 16), m.group(3), ops, cur))
+            mnem, _, rest = m.group(2).partition(" ")
+            ops = rest.split("#")[0].strip()  # strip trailing comment
+            insns.append((int(m.group(1), 16), mnem, ops, cur))
     return insns
 
 
 # ------------------------------------------------------------------ helpers
 def mk_load_re(src):
     # "REG,QWORD PTR [SRC]" or "REG,QWORD PTR [SRC+0x8]"  (also DWORD)
-    return re.compile(r"^(\w+),(?:[QD]WORD PTR )?\[%s(?:\+0x([0-9a-f]+))?\]$" % re.escape(src))
+    return re.compile(rf"^(\w+),(?:[QD]WORD PTR )?\[{re.escape(src)}(?:\+0x([0-9a-f]+))?\]$")
 
 
 STORE = re.compile(r"^(?:[QD]WORD PTR )?\[(\w+)(?:\+0x([0-9a-f]+))?\],(\w+)$")
@@ -152,6 +153,14 @@ def load_of(load_re, mnem, ops):
     return (match.group(1), offset_of(match.group(2))) if match else None
 
 
+def _source_of(mnem, ops, load_re, offsets, reg):
+    """What this instruction says about `reg`: an offset, CLOBBERED, or None for nothing."""
+    hit = load_of(load_re, mnem, ops)
+    if hit and hit[1] in offsets:
+        return hit[1] if hit[0] == reg else None
+    return CLOBBERED if writes_reg(mnem, ops, reg) else None
+
+
 def _store_sources(insns, i, load_re, offsets, base, value_reg, back):
     """Scan back for the offsets the store's base and value came from.
 
@@ -163,18 +172,10 @@ def _store_sources(insns, i, load_re, offsets, base, value_reg, back):
         mnem, ops = insns[j][1], insns[j][2]
         if mnem == "call" or insns[j][3] != insns[i][3]:
             break
-        hit = load_of(load_re, mnem, ops)
-        if hit and hit[1] in offsets:
-            reg, off = hit
-            if reg == base and dest is None:
-                dest = off
-            if reg == value_reg and value is None:
-                value = off
-            continue
-        if dest is None and writes_reg(mnem, ops, base):
-            dest = CLOBBERED
-        if value is None and writes_reg(mnem, ops, value_reg):
-            value = CLOBBERED
+        if dest is None:
+            dest = _source_of(mnem, ops, load_re, offsets, base)
+        if value is None:
+            value = _source_of(mnem, ops, load_re, offsets, value_reg)
     return dest, value
 
 
@@ -235,21 +236,22 @@ def is_clean(row):
     return row.ret_dist is not None and not row.call and not row.second
 
 
+def _print_group(title, rows, shown, limit, none_message):
+    clean = [r for r in rows if is_clean(r)]
+    print(f"\n[store] {title.format(total=len(rows), clean=len(clean))}")
+    for row in shown(rows, clean)[:limit]:
+        print("   " + format_store(row))
+    if not clean:
+        print(f"   -> {none_message}")
+
+
 def report_store(out):
-    dual = [r for r in out if r.kind == "DUAL"]
-    fix = [r for r in out if r.kind == "FIXED"]
-    clean_dual = [r for r in dual if is_clean(r)]
-    clean_fix = [r for r in fix if is_clean(r)]
-    print(f"\n[store] DUAL candidates {len(dual)}  (CLEAN single-store,ret,no-call: {len(clean_dual)})")
-    for row in (clean_dual or dual)[:60]:
-        print("   " + format_store(row))
-    if not clean_dual:
-        print("   -> NO clean dual-field store-what-where gadget")
-    print(f"\n[store] FIXED-value candidates {len(fix)}  (CLEAN: {len(clean_fix)})")
-    for row in clean_fix[:40]:
-        print("   " + format_store(row))
-    if not clean_fix:
-        print("   -> NO clean fixed-value store gadget")
+    _print_group("DUAL candidates {total}  (CLEAN single-store,ret,no-call: {clean})",
+                 [r for r in out if r.kind == "DUAL"], lambda rows, clean: clean or rows, 60,
+                 "NO clean dual-field store-what-where gadget")
+    _print_group("FIXED-value candidates {total}  (CLEAN: {clean})",
+                 [r for r in out if r.kind == "FIXED"], lambda rows, clean: clean, 40,
+                 "NO clean fixed-value store gadget")
 
 
 # ------------------------------------------------------------------ cop mode
@@ -354,7 +356,7 @@ def _push_pop_pivot(insns, i):
 def scan_pivot(insns, src, offsets, fwd):
     """Find stack pivots whose new rsp traces to a controlled [src+off]."""
     load_re = mk_load_re(src)
-    rsp_re = re.compile(r"^rsp,(?:[QD]WORD PTR )?\[%s(?:\+0x([0-9a-f]+))?\]$" % re.escape(src))
+    rsp_re = re.compile(rf"^rsp,(?:[QD]WORD PTR )?\[{re.escape(src)}(?:\+0x([0-9a-f]+))?\]$")
     out = []
     for i, (addr, mnem, ops, func) in enumerate(insns):
         hit = (_direct_pivot(rsp_re, mnem, ops, offsets)
@@ -382,7 +384,7 @@ def disassemble(elf, listing):
     target = os.path.abspath(elf)  # absolute, so a name starting with '-' is not read as an option
     if not os.path.isfile(target):
         raise OSError(f"no such file: {elf}")
-    with open(listing, "w", encoding="utf-8") as stream:
+    with open(listing, "w", encoding="utf-8") as stream:  # NOSONAR  # skipcq
         subprocess.run([tool, "-d", "-M", "intel", "-j", ".text", target], stdout=stream, check=True)  # NOSONAR
 
 

@@ -106,6 +106,21 @@ def extract_pyz(blob: bytes, out: Path) -> int:
     return count
 
 
+def write_entry(out: Path, name: str, kind: str, blob: bytes, pyc_magic: bytes) -> None:
+    """Write one archive entry; scripts and modules stored without a header get one."""
+    if kind in "od":  # runtime options and dependency references carry no file
+        return
+    if kind in "smM":
+        has_header = blob[2:4] == b"\r\n"
+        target_path(out, name + ".pyc").write_bytes(blob if has_header else pyc_magic + bytes(12) + blob)
+        if kind == "s":
+            print("script", name)
+        return
+    target_path(out, name).write_bytes(blob)
+    if kind == "z":
+        print(f"{name}: {extract_pyz(blob, out / (name + '_extracted'))} modules")
+
+
 def cmd_extract(args: argparse.Namespace) -> int:
     out = Path(args.outdir)
     version, entries = read_toc(Path(args.binary).read_bytes())
@@ -115,17 +130,7 @@ def cmd_extract(args: argparse.Namespace) -> int:
     print(f"target Python {version // 100 if version >= 100 else version // 10}."
           f"{version % 100 if version >= 100 else version % 10}, {len(entries)} entries")
     for name, kind, blob in entries:
-        if kind in "od":  # runtime options and dependency references carry no file
-            continue
-        if kind in "smM":
-            has_header = blob[2:4] == b"\r\n"
-            target_path(out, name + ".pyc").write_bytes(blob if has_header else pyz[4:8] + bytes(12) + blob)
-            if kind == "s":
-                print("script", name)
-            continue
-        target_path(out, name).write_bytes(blob)
-        if kind == "z":
-            print(f"{name}: {extract_pyz(blob, out / (name + '_extracted'))} modules")
+        write_entry(out, name, kind, blob, pyz[4:8])
     return 0
 
 
@@ -142,14 +147,18 @@ def plain_scalar(value):
     return repr(value)
 
 
+def plain_code(code):
+    fields = {name: to_plain(getattr(code, name)) for name in CODE_FIELDS
+              if getattr(code, name, None) is not None}
+    fields["co_code"] = bytes(code.co_code)
+    fields["co_consts"] = tuple(to_plain(item) for item in code.co_consts)
+    return (CODE, fields)
+
+
 def to_plain(value):
     """Turn an xdis code object or constant into marshal-friendly plain data."""
     if hasattr(value, "co_code"):
-        fields = {name: to_plain(getattr(value, name)) for name in CODE_FIELDS
-                  if getattr(value, name, None) is not None}
-        fields["co_code"] = bytes(value.co_code)
-        fields["co_consts"] = tuple(to_plain(item) for item in value.co_consts)
-        return (CODE, fields)
+        return plain_code(value)
     if isinstance(value, (tuple, list)):
         return tuple(to_plain(item) for item in value)
     if isinstance(value, (frozenset, set)):

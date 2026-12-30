@@ -93,7 +93,8 @@ function Redact($s) {
     if ($script:secretToRedact -and $s) { return $s.Replace($script:secretToRedact, "[REDACTED]") }
     return $s
 }
-function Log($s) { $r = Redact $s; [void]$script:log.AppendLine($r); Write-Host $r }
+# Console, not the pipeline: a function that logs and returns a value must not return the log line
+function Log($s) { $r = Redact $s; [void]$script:log.AppendLine($r); [Console]::WriteLine($r) }
 function Flush-Log { $script:log.ToString() | Out-File -FilePath $LogPath -Encoding utf8 }
 
 # ---------- HTTP server for the "exploit url" mode ----------
