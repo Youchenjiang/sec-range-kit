@@ -260,7 +260,7 @@ def report_store(out):
 
 # ------------------------------------------------------------------ cop mode
 INDIRECT = re.compile(r"^(?:jmp|call)\s+(\w+)$")
-THUNK = re.compile(r"^(?:jmp|call)\s+[0-9a-f]+ <\w*__x86_indirect_thunk_(\w+)>$")
+THUNK = re.compile(r"^(?:jmp|call)\s+[0-9a-f]+ <(?:__pi_)?__x86_indirect_thunk_(\w+)>$")
 
 
 def indirect_targets(mnem, ops):
