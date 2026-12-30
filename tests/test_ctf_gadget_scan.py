@@ -34,10 +34,13 @@ class StoreTests(unittest.TestCase):
         self.assertTrue(scanner.is_clean(found[0]))
 
     def test_a_return_thunk_counts_as_ret(self) -> None:
-        thunk = ("jmp", "ffffffff81e00000 <__x86_return_thunk>")
-        found = stores(rows(LOAD_DEST, LOAD_VALUE, STORE, thunk))
-        self.assertTrue(scanner.is_clean(found[0]))
-        self.assertFalse(found[0].branch)
+        # the symbol's name differs between kernel builds
+        for name in ("__x86_return_thunk", "__pi___x86_return_thunk", "srso_return_thunk"):
+            with self.subTest(name=name):
+                thunk = ("jmp", f"ffffffff81e00000 <{name}>")
+                found = stores(rows(LOAD_DEST, LOAD_VALUE, STORE, thunk))
+                self.assertTrue(scanner.is_clean(found[0]))
+                self.assertFalse(found[0].branch)
 
     def test_ret_of_the_next_function_is_not_borrowed(self) -> None:
         insns = rows(LOAD_DEST, LOAD_VALUE, STORE, func="a") + rows(RET, func="b")
@@ -55,6 +58,11 @@ class CopTests(unittest.TestCase):
 
     def test_dispatcher_is_found(self) -> None:
         self.assertEqual(1, len(self.scan(("jmp", "rax"))))
+
+    def test_a_retpoline_thunk_is_a_dispatch(self) -> None:
+        for name in ("__x86_indirect_thunk_rax", "__pi___x86_indirect_thunk_rax"):
+            with self.subTest(name=name):
+                self.assertEqual(1, len(self.scan(("jmp", f"ffffffff81e00000 <{name}>"))))
 
     def test_a_call_or_a_new_source_value_ends_the_window(self) -> None:
         self.assertEqual([], self.scan(("call", "ffffffff81000000 <g>"), ("jmp", "rax")))

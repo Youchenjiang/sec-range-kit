@@ -60,6 +60,8 @@ LIMITS (check every hit by hand, and do not read "none found" as proof)
   * A source register reloaded from itself (mov rdi,[rdi]) is still treated as your buffer
     in store mode.
   * Only `mov` stores are recognised.
+  * CLEAN looks only after the reported store: earlier stores and loads on the way in can still
+    fault or corrupt memory.
 
 Everything is a read-only static scan.  It never runs the target.
 """
@@ -109,12 +111,14 @@ ANY_STORE_OPS = re.compile(r"^(?:[QD]WORD PTR )?\[")
 FIXED = {"rsi", "rdx", "rcx", "esi", "edx", "ecx", "r8", "r9", "r8d", "r9d"}
 
 
+# named __x86_return_thunk, __pi___x86_return_thunk, srso_return_thunk... depending on the build
+RETURN_THUNK = re.compile(r"<\w*return_thunk>$")
 NO_WRITE = frozenset({"cmp", "test", "push", "bt", "call", "jmp"})
 
 
 def is_return(mnem, ops):
     """`ret`, or the jump to the return thunk that mitigated kernels use instead."""
-    return mnem == "ret" or (mnem == "jmp" and ops.endswith("<__x86_return_thunk>"))
+    return mnem == "ret" or (mnem == "jmp" and bool(RETURN_THUNK.search(ops)))
 
 
 def writes_reg(mnem, ops, reg):
@@ -256,7 +260,7 @@ def report_store(out):
 
 # ------------------------------------------------------------------ cop mode
 INDIRECT = re.compile(r"^(?:jmp|call)\s+(\w+)$")
-THUNK = re.compile(r"^(?:jmp|call)\s+[0-9a-f]+ <__x86_indirect_thunk_(\w+)>$")
+THUNK = re.compile(r"^(?:jmp|call)\s+[0-9a-f]+ <\w*__x86_indirect_thunk_(\w+)>$")
 
 
 def indirect_targets(mnem, ops):
