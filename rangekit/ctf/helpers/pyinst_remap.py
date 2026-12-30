@@ -15,6 +15,10 @@ prints which one. It writes a .dis and a standard .pyc per module, ready for pyc
 
 Limits: PyInstaller 2.1 or later, target Python 3.7 or later, no encrypted PYZ. Tested on 3.11 only.
 Do not load a shuffled .pyc with `marshal.loads` in a stock Python: it can crash the interpreter.
+
+The target's code is never executed. Its data still goes through `marshal`, which is not safe against
+crafted input: a hostile file can crash or exhaust this tool, so treat challenge files as untrusted and
+run it in a throwaway VM.
 """
 from __future__ import annotations
 
@@ -41,6 +45,15 @@ CODE_FIELDS = (
     "co_names", "co_varnames", "co_freevars", "co_cellvars", "co_filename", "co_name", "co_qualname",
     "co_firstlineno", "co_linetable", "co_exceptiontable", "co_lnotab",
 )
+
+
+# what a damaged or hostile input can raise
+BAD_INPUT = (OSError, ValueError, ImportError, EOFError, TypeError, struct.error, zlib.error)
+
+
+def load_plain(blob: bytes):
+    """The only marshal reader here; see the warning about crafted input at the top."""
+    return marshal.loads(blob)  # NOSONAR  # skipcq: BAN-B302
 
 
 # --- extract -----------------------------------------------------------------------------------
@@ -77,7 +90,7 @@ def read_toc(data: bytes) -> tuple[int, list[tuple[str, str, bytes]]]:
 
 def extract_pyz(blob: bytes, out: Path) -> int:
     header = blob[4:8] + bytes(12)
-    toc = marshal.loads(blob[struct.unpack("!I", blob[8:12])[0]:])  # names and offsets only, no code objects
+    toc = load_plain(blob[struct.unpack("!I", blob[8:12])[0]:])  # expected: names and offsets
     count = 0
     for name, (kind, offset, length) in (toc.items() if isinstance(toc, dict) else toc):
         if not length:  # namespace package
@@ -118,6 +131,17 @@ def cmd_extract(args: argparse.Namespace) -> int:
 
 # --- dump (xdis reads the .pyc as data; nothing is loaded into this interpreter) -----------------
 
+def plain_scalar(value):
+    """A constant that is not a container, as a built-in type."""
+    if value is None or value is Ellipsis or type(value) in (bool, int, float, complex, str, bytes):
+        return value
+    for base in (int, float, complex, str, bytes):  # xdis wraps some constants in subclasses
+        if isinstance(value, base):
+            return base(value)
+    print(f"warning: constant of type {type(value).__name__} kept as text", file=sys.stderr)
+    return repr(value)
+
+
 def to_plain(value):
     """Turn an xdis code object or constant into marshal-friendly plain data."""
     if hasattr(value, "co_code"):
@@ -132,13 +156,7 @@ def to_plain(value):
         return (FROZENSET, tuple(to_plain(item) for item in value))
     if isinstance(value, slice):
         return (SLICE, tuple(to_plain(item) for item in (value.start, value.stop, value.step)))
-    if value is None or value is Ellipsis or type(value) in (bool, int, float, complex, str, bytes):
-        return value
-    for base in (int, float, complex, str, bytes):  # xdis wraps some constants in subclasses
-        if isinstance(value, base):
-            return base(value)
-    print(f"warning: constant of type {type(value).__name__} kept as text", file=sys.stderr)
-    return repr(value)
+    return plain_scalar(value)
 
 
 def cmd_dump(args: argparse.Namespace) -> int:
@@ -202,20 +220,23 @@ def learn_table(modules) -> tuple[dict[int, int], list[str]]:
     return table, problems
 
 
+def rebuild_code(fields: dict, table: dict[int, int], unmapped: collections.Counter) -> types.CodeType:
+    code = bytearray(fields["co_code"])
+    for index in range(0, len(code), 2):
+        if code[index] not in table:
+            unmapped[code[index]] += 1
+        code[index] = table.get(code[index], code[index])
+    fields["co_code"] = bytes(code)
+    fields["co_consts"] = tuple(rebuild(item, table, unmapped) for item in fields["co_consts"])
+    template = compile("", "", "exec")
+    if hasattr(template, "co_linetable"):
+        fields.pop("co_lnotab", None)
+    return template.replace(**{name: item for name, item in fields.items() if hasattr(template, name)})
+
+
 def rebuild(value, table: dict[int, int], unmapped: collections.Counter):
     if is_code(value):
-        fields = dict(value[1])
-        code = bytearray(fields["co_code"])
-        for index in range(0, len(code), 2):
-            if code[index] not in table:
-                unmapped[code[index]] += 1
-            code[index] = table.get(code[index], code[index])
-        fields["co_code"] = bytes(code)
-        fields["co_consts"] = tuple(rebuild(item, table, unmapped) for item in fields["co_consts"])
-        template = compile("", "", "exec")
-        if hasattr(template, "co_linetable"):
-            fields.pop("co_lnotab", None)
-        return template.replace(**{name: item for name, item in fields.items() if hasattr(template, name)})
+        return rebuild_code(dict(value[1]), table, unmapped)
     if isinstance(value, tuple) and len(value) == 2 and value[0] == FROZENSET:
         return frozenset(rebuild(item, table, unmapped) for item in value[1])
     if isinstance(value, tuple) and len(value) == 2 and value[0] == SLICE:
@@ -227,14 +248,14 @@ def rebuild(value, table: dict[int, int], unmapped: collections.Counter):
 
 def cmd_remap(args: argparse.Namespace) -> int:
     out = Path(args.outdir)
-    table, problems = learn_table(marshal.loads(Path(args.stdlib).read_bytes()))
+    table, problems = learn_table(load_plain(Path(args.stdlib).read_bytes()))
     if len(table) < 2:
         print("no table: no module matched this Python's standard library", file=sys.stderr)
         return 1
     if all(shuffled == real for shuffled, real in table.items()):
         print("note: every opcode is already standard, so the opcodes are not the problem")
     unmapped = collections.Counter()
-    for name, tree in marshal.loads(Path(args.target).read_bytes()).items():
+    for name, tree in load_plain(Path(args.target).read_bytes()).items():
         code = rebuild(tree, table, unmapped)
         with target_path(out, name + ".dis").open("w", encoding="utf-8") as stream:
             dis.dis(code, file=stream)
@@ -263,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return args.handler(args)
-    except (OSError, ValueError, ImportError) as exc:
+    except BAD_INPUT as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 

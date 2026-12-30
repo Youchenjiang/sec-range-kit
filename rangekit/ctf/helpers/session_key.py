@@ -24,6 +24,7 @@ import zlib
 
 COMMON = ("secret", "dev", "test", "changeme", "change-me", "supersecret", "super-secret-key", "secret-key",
           "secret_key", "SECRET_KEY", "your-secret-key", "dev-secret", "session", "key")
+SHA1_SIZE = 20  # itsdangerous' default signature; the cookie format fixes the algorithm
 # made with itsdangerous itself; both carry {"user": "guest"} and the key below
 VECTOR_KEY = b"correct horse"
 VECTORS = {
@@ -40,7 +41,7 @@ def split_cookie(cookie: str) -> tuple[bytes, bytes]:
     """Return (signed part, signature)."""
     signed, dot, signature = cookie.strip().strip('"').rpartition(".")
     raw = unpad_decode(signature) if dot else b""
-    if len(raw) != hashlib.sha1().digest_size or "." not in signed:
+    if len(raw) != SHA1_SIZE or "." not in signed:
         raise ValueError("not an itsdangerous SHA-1 cookie: expected <payload>.<time>.<signature>")
     return signed.encode(), raw
 
@@ -55,11 +56,12 @@ def show_payload(cookie: str) -> str:
 
 
 def matching_format(key: bytes, signed: bytes, signature: bytes) -> str | None:
-    starlette = hashlib.sha1(b"itsdangerous.Signer" + b"signer" + key).digest()
-    if hmac.digest(starlette, signed, "sha1") == signature:
+    # not our choice of hash: this reproduces how Starlette derives its signing key
+    starlette = hashlib.sha1(b"itsdangerous.Signer" + b"signer" + key).digest()  # NOSONAR  # skipcq: BAN-B324
+    if hmac.compare_digest(hmac.digest(starlette, signed, "sha1"), signature):
         return "starlette"
     flask = hmac.digest(key, b"cookie-session", "sha1")
-    if hmac.digest(flask, signed, "sha1") == signature:
+    if hmac.compare_digest(hmac.digest(flask, signed, "sha1"), signature):
         return "flask"
     return None
 
@@ -71,7 +73,8 @@ def candidates(words: list[str], wordlist: str | None):
         for joint in ("", "-", "_", ":"):
             yield f"{first}{joint}{second}".encode()
     if wordlist:
-        with open(wordlist, "rb") as stream:
+        # the user's own wordlist, named on the command line
+        with open(wordlist, "rb") as stream:  # NOSONAR  # skipcq: PTC-W6004
             for line in stream:
                 yield line.rstrip(b"\r\n")
 

@@ -33,7 +33,8 @@ def find_jwt_tool() -> Path:
 
 def allow_any_key() -> None:
     """Disable the key check that Python 3.14 added (no effect on older versions)."""
-    configparser.RawConfigParser._validate_key_contents = lambda self, key: None
+    # private on purpose: the check has no public switch
+    configparser.RawConfigParser._validate_key_contents = lambda self, key: None  # skipcq: PYL-W0212
 
 
 def main() -> None:

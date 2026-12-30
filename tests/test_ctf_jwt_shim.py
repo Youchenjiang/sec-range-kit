@@ -21,7 +21,8 @@ print(" ".join(sys.argv[2:]))
 
 
 class JwtToolShimTests(unittest.TestCase):
-    def run_shim(self, tool: Path, *args: str) -> subprocess.CompletedProcess:
+    @staticmethod
+    def run_shim(tool: Path, *args: str) -> subprocess.CompletedProcess:
         env = {**os.environ, "JWT_TOOL": str(tool)}
         return subprocess.run([sys.executable, str(SHIM), *args], env=env,
                               capture_output=True, text=True, timeout=30, check=False)

@@ -71,7 +71,7 @@ class PyinstRemapTests(unittest.TestCase):
         self.assertEqual({}, dict(unmapped))
         self.assertEqual(original.co_code, restored.co_code)
         namespace = {}
-        exec(restored, namespace)  # our own source, compiled above
+        exec(restored, namespace)  # our own source, compiled above  # NOSONAR  # skipcq: PYL-W0122
         self.assertEqual([3, 4, 5], namespace["RESULT"])
 
     def test_extract_writes_scripts_and_modules(self) -> None:
@@ -91,6 +91,14 @@ class PyinstRemapTests(unittest.TestCase):
             self.assertEqual(1, status)
             self.assertIn("escapes", errors)
             self.assertEqual([], list(Path(tmp).rglob("evil*")))
+
+    def test_damaged_input_is_reported_not_raised(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp, "chall")
+            binary.write_bytes(pyinst_remap.COOKIE_MAGIC + b"\x00\x01")  # cut off inside the cookie
+            status, errors = quiet(pyinst_remap.main, ["extract", str(binary), str(Path(tmp, "out"))])
+            self.assertEqual(1, status)
+            self.assertIn("error:", errors)
 
 
 if __name__ == "__main__":
