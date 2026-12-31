@@ -74,14 +74,16 @@ jobs:
 
       - name: Execute Nuclei Security Scan
         if: ${{ steps.target.outputs.enabled == 'true' }}
-        uses: projectdiscovery/nuclei-action@v5.0.0
+        uses: projectdiscovery/nuclei-action@cc153d0541e1adf8a42bbe31c0a4fb2376147538 # v3.1.1
         with:
-          target: ${{ steps.target.outputs.url }}
-          flags: "-severity ${{ env.INPUT_SEVERITY }} -tags cve,misconfig -retries 1 -timeout 5"
-          output: "nuclei.sarif"
+          args: >-
+            -u "${{ steps.target.outputs.url }}"
+            -severity "${{ env.INPUT_SEVERITY }}"
+            -tags cve,misconfig -retries 1 -timeout 5
+            -sarif-export nuclei.sarif
 
       - name: Upload Nuclei SARIF to GitHub Security Alerts
-        if: ${{ steps.target.outputs.enabled == 'true' && always() }}
+        if: ${{ always() && steps.target.outputs.enabled == 'true' && hashFiles('nuclei.sarif') != '' }}
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: nuclei.sarif
