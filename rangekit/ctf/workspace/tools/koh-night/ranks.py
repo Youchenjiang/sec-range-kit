@@ -18,7 +18,7 @@ import sys
 
 def rows(folder, game, now=None, max_age=1.5):
     now, out, last = now or dt.datetime.now(), [], None
-    for p in sorted(glob.glob(os.path.join(folder, 'rank_*.json'))):
+    for p in sorted(glob.glob(os.path.join(folder, 'rank_*.json'))):  # NOSONAR  the operator names the folder
         with open(p, encoding='utf-8') as f:  # NOSONAR  # skipcq: PTC-W6004
             s = json.load(f)
         at = dt.datetime.fromisoformat(s['captured_at']).replace(tzinfo=None)

@@ -100,7 +100,7 @@ def finished(table, fields):
         with open(table, "w", newline="", encoding="utf-8") as handle:
             csv.DictWriter(handle, fields).writeheader()
         return set()
-    with open(table, newline="", encoding="utf-8") as handle:
+    with open(table, newline="", encoding="utf-8") as handle:  # NOSONAR  # skipcq: PTC-W6004
         # Only finished runs are skipped; timeouts and crashes are tried again.
         return {row["name"] for row in csv.DictReader(handle) if row["status"] == "ok"}
 

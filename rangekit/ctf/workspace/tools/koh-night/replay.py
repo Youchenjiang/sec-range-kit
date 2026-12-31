@@ -44,13 +44,13 @@ def load_config(path, ranked):
     return cfg
 
 
-def step(K, cfg, st, now, fetcher):
+def step(watch, cfg, st, now, fetcher):
     """One replayed tick: print the AI jobs it would start and the alarms it would ring."""
-    for name, level, _, detail in K.tick(cfg, st, now, fetcher):
-        if level == 'rules' and K.matters(cfg, name, detail):
-            night = ' (night)' if K.is_night(cfg, now) else ''
+    for name, level, _, detail in watch.tick(cfg, st, now, fetcher):
+        if level == 'rules' and watch.matters(cfg, name, detail):
+            night = ' (night)' if watch.is_night(cfg, now) else ''
             print(f"{now.strftime('%d %H:%M')} AI JOB{night} {detail.splitlines()[0][:90]}")
-    for x in K.due(cfg, st, now):
+    for x in watch.due(cfg, st, now):
         if x['rings'] == 1:
             print(f"{now.strftime('%d %H:%M')} RINGS {x['level']:<6s} {x['head']}")
             x['acked'] = 'replay'  # someone answers the first ring

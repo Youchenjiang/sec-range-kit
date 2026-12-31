@@ -17,6 +17,7 @@ import unittest
 import urllib.error
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 if str(Path(__file__).resolve().parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -252,6 +253,12 @@ class WatchTests(unittest.TestCase):
         self.assertFalse(K.matters(cfg, "chat", "patch 2 scheduled to release"))
         self.assertTrue(K.matters(cfg, "page", "any line"))
 
+    def test_sandbox_hides_the_wsl_folder_only_where_there_is_one(self):
+        for there in (True, False):
+            with mock.patch.object(K.os.path, "isdir", return_value=there):
+                argv = K.sandbox({}, "job", ["true"])[0]
+            self.assertEqual("/run/WSL" in argv, there)
+
     def test_evening_alarm_goes_quiet_at_night(self):
         cfg = {"sources": [], "alarm": {}, "night": {"from": "23:00", "to": "08:00"}}
         st = K.new_state()
@@ -377,8 +384,7 @@ class CliTests(unittest.TestCase):
     def test_check_tries_the_ai_inside_the_sandbox(self):
         self.w("secret", "s")
         probe = "import os, sys; sys.exit(os.path.exists(%r))" % (self.d + "/secret")
-        self.reconf(auto={"agent_cmd": ["true"], "agent_check_cmd": [sys.executable, "-I", "-c", probe],
-                          "agent_env": ["LD_LIBRARY_PATH"]})
+        self.reconf(auto={"agent_cmd": ["true"], "agent_check_cmd": [sys.executable, "-I", "-c", probe]})
         self.assertIn("ok   AI command", self.go("check").stdout)
 
     def test_replay_shows_when_it_would_ring(self):
@@ -408,7 +414,6 @@ class AutoTests(CliTests):
         self.w("kit/agent.py", agent)
         settings = {"agent_cmd": [sys.executable, "-I", "kit/agent.py"], "agent_minutes": 1, "attempts": 2,
                     "kit": "kit", "upload_wait_minutes": 0, "fetch_cmd": [sys.executable, self.d + "/fetch.py"],
-                    "agent_env": ["LD_LIBRARY_PATH"],
                     "fetch_wait_minutes": 0, "engine_glob": "engine_v*"}
         self.reconf(auto=dict(settings, **changes))
         self.go("tick")
@@ -447,7 +452,7 @@ class AutoTests(CliTests):
         os.makedirs(self.d + "/kit")
         self.w("kit/agent.py", agent)
         self.reconf(auto={"agent_cmd": [sys.executable, "-I", "kit/agent.py"], "agent_minutes": 1,
-                          "attempts": 1, "kit": "kit", "agent_env": ["LD_LIBRARY_PATH"]})
+                          "attempts": 1, "kit": "kit"})
         self.assertNotIn("QUEUE", self.go("tick").stdout)
         self.w("poolx1", "7")
         self.w("poolx2", "8")

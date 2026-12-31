@@ -101,10 +101,12 @@ def sandbox(auto, job, command):
     """(argv, env) that run the AI's `command` with `job` as the only thing of yours it can see, besides `agent_rw`."""
     cmd = ['bwrap', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc',
            # an empty private /tmp inside the sandbox, not the shared one
-           '--tmpfs', '/tmp', '--tmpfs', '/mnt', '--tmpfs', '/run/WSL',  # NOSONAR  # skipcq: BAN-B108
+           '--tmpfs', '/tmp', '--tmpfs', '/mnt',  # NOSONAR  # skipcq: BAN-B108
            '--ro-bind-try', '/mnt/wsl', '/mnt/wsl',
            '--unshare-pid', '--unshare-ipc', '--new-session', '--die-with-parent',
            '--cap-drop', 'ALL']  # Kali runs as root: with its capabilities the AI could unmount everything hidden here
+    if os.path.isdir('/run/WSL'):  # only WSL has it, and bwrap cannot create it on the read-only /run elsewhere
+        cmd += ['--tmpfs', '/run/WSL']
     home = os.path.expanduser('~')  # hidden too, except installed programs
     cmd += ['--tmpfs', home]
     for p in ('.local', '.npm-global', '.nvm', 'ctf-venv'):
@@ -376,7 +378,7 @@ def upload(ctx, st, bot, report, now):
     if code:
         return False, f'upload command failed ({code})'
     keep = os.path.join(ctx.sdir, 'bots', report['new'][:16] + os.path.splitext(bot)[1])
-    os.makedirs(os.path.dirname(keep), exist_ok=True)
+    os.makedirs(os.path.dirname(keep), exist_ok=True)  # NOSONAR  the name is a hash under the state folder
     shutil.copyfile(bot, keep)
     st['current'] = keep
     return True, 'deployed ' + report['new'][:16]
