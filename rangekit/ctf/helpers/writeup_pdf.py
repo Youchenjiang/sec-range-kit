@@ -114,13 +114,23 @@ def overview(items: list[dict], start: int) -> str:
     return f"<table>{''.join(rows)}</table>"
 
 
+def texts(value: object):
+    """Every string anywhere in the configuration."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (dict, list)):
+        for inner in value.values() if isinstance(value, dict) else value:
+            yield from texts(inner)
+
+
 def build(config: dict, folder: Path) -> str:
     """Return the whole document as one self-contained HTML page."""
     title = html.escape(config["title"])
     cover = [f'<h1 id="top">{title}</h1>']
     if config.get("scoreboard"):
         cover.append(figure(folder, config["scoreboard"], config.get("scoreboard_caption", "")))
-    pages, problems, number = [], [], 1
+    pages, number = [], 1
+    problems = ["writeup.json"] if any(UNFINISHED.search(text) for text in texts(config)) else []
     for section in config["sections"]:
         cover += [f"<h2>{html.escape(section['title'])}</h2>", overview(section["items"], number)]
         for item in section["items"]:
@@ -160,8 +170,8 @@ def find_browser() -> tuple[str, bool]:
     raise ValueError("no Edge, Chrome or Chromium found: open the HTML and print it to PDF by hand")
 
 
-def print_pdf(page: Path, target: Path) -> None:
-    """Print the page with a headless browser and a throw-away profile."""
+def print_pdf(page: Path, target: Path, max_mb: float = float("inf")) -> None:
+    """Print the page with a headless browser and a throw-away profile; keep the old PDF on any failure."""
     program, from_wsl = find_browser()
 
     def native(path: Path) -> str:
@@ -183,6 +193,8 @@ def print_pdf(page: Path, target: Path) -> None:
             check=True, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if not fresh.is_file() or fresh.read_bytes()[:5] != b"%PDF-":
         raise ValueError("the browser wrote no PDF")
+    if fresh.stat().st_size / 1_000_000 > max_mb:
+        raise ValueError(f"the PDF is larger than the limit of {max_mb} MB: see {fresh.name}")
     fresh.replace(target)
 
 
@@ -199,11 +211,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"wrote {page}")
         if args.pdf:
             target = page.with_suffix(".pdf")
-            print_pdf(page, target)
+            print_pdf(page, target, config.get("max_mb", float("inf")))
             size = target.stat().st_size / 1_000_000
             print(f"wrote {target} ({size:.1f} MB)")
-            if size > config.get("max_mb", float("inf")):
-                raise ValueError(f"the PDF is larger than the limit of {config['max_mb']} MB")
     except (OSError, KeyError, ValueError, ImportError, subprocess.SubprocessError) as error:
         print(f"error: {type(error).__name__}: {error}", file=sys.stderr)
         return 1

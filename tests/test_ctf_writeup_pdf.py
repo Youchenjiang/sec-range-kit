@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -49,6 +50,19 @@ class PartsTests(unittest.TestCase):
             with self.subTest(source=source), self.assertRaises(ValueError):
                 writeup_pdf.figure(self.folder, source, "")
 
+    def test_oversized_pdf_keeps_the_old_one(self) -> None:
+        target = self.folder / "w.pdf"
+        target.write_bytes(b"old")
+
+        def browser(command, **_kwargs):
+            (self.folder / "w.pdf.new").write_bytes(b"%PDF-" + b"x" * 2_000_000)
+
+        with mock.patch.object(writeup_pdf, "find_browser", return_value=("browser", False)), \
+                mock.patch.object(writeup_pdf.subprocess, "run", browser), \
+                self.assertRaisesRegex(ValueError, "larger than the limit"):
+            writeup_pdf.print_pdf(self.folder / "w.html", target, 1)
+        self.assertEqual(b"old", target.read_bytes())
+
     def test_overview_leaves_out_empty_columns(self) -> None:
         table = writeup_pdf.overview([{"title": "a<b", "points": 0}], 3)
         self.assertIn('<a href="#q3">a&lt;b</a>', table)
@@ -83,6 +97,13 @@ class BuildTests(unittest.TestCase):
         page = self.page("<script>alert(1)</script>\n\n```html\n<img src=x onerror=alert(1)>\n```\n")
         self.assertNotIn("<script", page)
         self.assertNotIn("<img", page)
+
+    def test_unfinished_overview_text_is_refused(self) -> None:
+        (self.folder / "x.md").write_text("done", encoding="utf-8")
+        item = {"title": "X", "file": "x.md", "point": "TODO"}
+        config = {"title": "T", "sections": [{"title": "S", "items": [item]}]}
+        with self.assertRaisesRegex(ValueError, "writeup.json"):
+            writeup_pdf.build(config, self.folder)
 
     def test_unfinished_text_is_refused(self) -> None:
         for text in ("待補", "TODO: flag", "<<FILL: name>>"):
