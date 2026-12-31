@@ -23,10 +23,12 @@ class SafeRmtreeTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def junction(self, link, to):
+    @staticmethod
+    def junction(link, to):
         subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(to)], capture_output=True, check=True)
 
-    def run_script(self, path, *args):
+    @staticmethod
+    def run_script(path, *args):
         argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT), "-Path", str(path)]
         return subprocess.run(argv + list(args), capture_output=True, text=True, timeout=120, check=False)
 
