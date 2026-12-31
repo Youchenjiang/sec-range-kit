@@ -7,6 +7,7 @@ Each combination of ``grid`` is one run of ``command``. Placeholders: ``{name}``
 (one per worker, so local servers do not collide) and every grid key. ``result`` is a regex whose
 named groups become CSV columns; ``win`` is a regex that marks success. A rerun skips the names
 already in the CSV, so it is safe to stop and start again. Point it at local targets only.
+``command`` runs in your shell: never run a config file somebody else wrote without reading it.
 Standard library only; ``python3 sweep.py --self-test`` checks it.
 """
 import csv
@@ -47,8 +48,9 @@ RUNNING = set()  # shell processes of the runs in progress
 def kill_tree(process):
     """End the shell and everything it started: a game server left behind would keep its port."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],  # skipcq: BAN-B607
-                       capture_output=True, check=False)
+        # full path: Windows would look in the current folder first, which may hold untrusted challenge files
+        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        subprocess.run([taskkill, "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
