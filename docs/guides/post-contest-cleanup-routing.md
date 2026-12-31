@@ -172,10 +172,11 @@ re-hash the local copy and only delete it when the two hashes agree.
   -Recurse`) silently skip paths over 260 chars — the delete leaves deep sub-trees
   behind *and* a follow-up recursive count under-reports them, so you get a false "all
   clear". Forensic trees (browser caches, Unity PackageCache, nested corpora) hit this
-  constantly. Delete with the robocopy mirror-empty trick + a `\\?\` `Remove-Item`, and
-  verify emptiness with `[IO.Directory]::EnumerateFiles('\\?\'+path, ...)`, which honours
-  long paths. `scripts/win-safe-rmtree.ps1` does both (dry-run by default; `-Execute` to
-  delete) and flags the naive-vs-safe count mismatch.
+  constantly. Use `scripts/win-safe-rmtree.ps1` (dry-run by default; `-Execute` to
+  delete): it walks the tree over the `\\?\` prefix, flags the naive-vs-safe count
+  mismatch, and deletes nothing when a folder cannot be listed.
+- **Junction trap:** a mirror-empty `robocopy /MIR` or a recursive delete can go through
+  a junction and remove files outside the tree. The script removes the link only.
 
 ### Step 4 — Extract & teach the lessons (the payoff)
 
