@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Replay an earlier contest through koh_night.tick: when would this config have rung?
+"""Replay an earlier contest through koh_night.tick: what would this config have done, and when rung?
 
   python3 -I replay.py CONFIG FEED [SNAPSHOT_DIR GAME]
 
 FEED is a text export of the announcements, one per line: "YYYY-MM-DD HH:MM text". Each "file" source with
 "watch": "match" reads it as it looked at that moment. SNAPSHOT_DIR and GAME (see ranks.py) also replay the
-"rank" sources. Use it to try `match`, `wake_match` and `skip` on real wording before the night.
+"rank" sources. Use it to try `match` and the "live" words on real wording before the night.
 """
 import datetime as dt
 import importlib.util
@@ -57,15 +57,13 @@ def main(argv):
     while now <= end:
         for name, level, _, detail in K.tick(cfg, st, now, fetcher):
             if level == 'rules' and K.matters(cfg, name, detail):
-                night = ' (night)' if K.night_of(cfg, now) else ''
+                night = ' (night)' if K.is_night(cfg, now) else ''
                 print('%s AI JOB%s %s' % (now.strftime('%d %H:%M'), night, detail.splitlines()[0][:90]))
         for x in K.due(cfg, st, now):
             if x['rings'] == 1:
-                print('%s %s %-6s %s' % (now.strftime('%d %H:%M'), 'WAKES' if K.night_of(cfg, now) else '     ',
-                                         x['level'], x['head']))
+                print('%s RINGS %-6s %s' % (now.strftime('%d %H:%M'), x['level'], x['head']))
                 x['acked'] = 'replay'  # someone answers the first ring
         now += dt.timedelta(minutes=2)
-    print('wake-ups per night:', st.get('wakes'))
 
 
 if __name__ == '__main__':

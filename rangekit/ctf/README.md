@@ -23,7 +23,7 @@ Sec\
 ├── CLAUDE.md           the layout and rules, for Claude Code
 ├── tools\ctfd.py       read-only CTFd helper (list, show, fetch attachments, solves; cannot submit; token in your own ctfd.env)
 ├── sage.ps1            .\sage.ps1 solve.sage  ->  SageMath in Docker, on the current folder
-├── tools\koh-night\    King of the Hill night watch: rule changes, alarms, AI-rewritten bots (its own README)
+├── tools\koh-night\    King of the Hill night watch: rule changes, AI-rewritten bots, silent at night (its own README)
 ├── .claude\skills\     the ctf-* skills, loaded by Claude Code started in Sec\
 ├── cheatsheets\        every sheet, starting with 00-triage.md
 ├── reverse\ web\ pwn\ crypto\ misc\ forensic\ scenario\

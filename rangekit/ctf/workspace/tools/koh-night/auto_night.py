@@ -6,7 +6,7 @@
 night.ps1 starts this. The AI works in a sandbox: it sees its job folder and the system, but not the Windows drive,
 the workspace or your home folder (`agent_rw` excepted), and it cannot upload.
 This script judges and uploads what the AI leaves behind.
-A person is called only when every attempt failed.
+What it cannot solve waits for the morning: nobody is woken.
 """
 import argparse
 import datetime as dt

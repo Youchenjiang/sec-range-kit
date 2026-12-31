@@ -70,11 +70,12 @@ class FilesTests(unittest.TestCase):
                 self.assertNotRegex(text, r"(?i)\b202\d-\d\d-\d\d\b|C:\\Users|/home/\w")  # fixtures use 2030
                 self.assertNotRegex(text, r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b")
 
-    def test_example_config_parses_and_keeps_upload_off(self):
+    def test_example_config_runs_the_night_unattended(self):
         cfg = json.loads((KOH / "config.example.json").read_text(encoding="utf-8"))
-        self.assertFalse(cfg["auto_upload"])
-        for source in cfg["sources"]:
-            for pattern in source.get("match", []) + source.get("ignore", []):
+        self.assertTrue(cfg["auto_upload"])  # nobody is up to upload by hand
+        self.assertEqual({"from", "to"}, set(cfg["night"]))
+        for source in cfg["sources"] + [cfg["live"]]:
+            for pattern in source.get("match", []) + source.get("ignore", []) + source.get("skip", []):
                 re.compile(pattern)
 
     def test_night_script_is_ascii(self):
@@ -95,6 +96,18 @@ class FilesTests(unittest.TestCase):
             r = subprocess.run(argv, cwd=d, capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(0, r.returncode, r.stdout + r.stderr)
         self.assertIn("RING", r.stdout)
+
+    @unittest.skipUnless(os.name == "nt" and shutil.which("powershell"), "night.ps1 runs in Windows PowerShell")
+    def test_night_script_stays_silent_at_night(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "kali.ps1").write_text("throw 'wsl not found'\n", encoding="ascii")
+            (Path(d) / "c.json").write_text('{"night": {"from": "00:00", "to": "24:00"}}', encoding="ascii")
+            argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(KOH / "night.ps1"),
+                    "-Config", "c.json", "-Seconds", "0", "-Ticks", "4", "-Quiet"]
+            r = subprocess.run(argv, cwd=d, capture_output=True, text=True, timeout=120, check=False)
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertIn("check failed (4)", r.stdout)
+        self.assertNotIn("RING", r.stdout)
 
     def test_ranks_reports_stale_snapshots_as_an_error(self):
         ranks = load("ranks")
@@ -220,33 +233,23 @@ class WatchTests(unittest.TestCase):
         st["alarms"][0]["acked"] = "x"
         self.assertEqual(K.due(cfg, st, minute(60)), [])
 
-    def test_night_wakes_once_and_holds_the_rest(self):
-        src = {"name": "r", "kind": "file", "every_minutes": 0}
-        cfg = {"sources": [src], "alarm": {"max_rings": 1},
-               "night": {"from": "23:00", "to": "08:00", "max_wakes": 1,
-                         "wake_match": ["patch.*releas"], "skip": ["scheduled"]}}
-        st, text, rang = K.new_state(), ["x"], []
-        news = {10: "hint", 20: "patch 2 scheduled to release", 30: "patch 2 released", 40: "patch 3 released"}
-        for i in range(0, 330, 10):  # 03:00 to 08:20
-            if i in news:
-                text.append(news[i])
-            K.tick(cfg, st, minute(i), lambda _: "\n".join(text))
-            rang += [(i, x["detail"].strip()) for x in K.due(cfg, st, minute(i))]
-        self.assertEqual([i for i, _ in rang], [30, 300, 300, 300])  # one wake-up, the rest together at 08:00
-        self.assertIn("patch 2 released", rang[0][1])
-
-    def test_rules_page_wakes_once_blind_never(self):
-        src = {"name": "r", "kind": "file", "every_minutes": 0, "wake": True, "max_fails": 1}
-        cfg = {"sources": [src], "alarm": {"max_rings": 1}, "night": {"from": "23:00", "to": "08:00"}}
+    def test_nothing_rings_at_night_not_even_a_failure(self):
+        cfg = {"sources": [{"name": "r", "kind": "file", "every_minutes": 0}], "alarm": {"max_rings": 1},
+               "night": {"from": "23:00", "to": "08:00"}, "auto": {"agent_cmd": ["true"]}}
         st, rang = K.new_state(), []
-        for i, page in enumerate(["a", None, "b", "c"]):
-            def fetch(_, page=page):
-                if page is None:
-                    raise OSError("x")
-                return page
-            K.tick(cfg, st, minute(i), fetch)
-            rang.append(len(K.due(cfg, st, minute(i))))
-        self.assertEqual(rang, [0, 0, 1, 0])
+        for i in range(0, 330, 10):  # 03:00 to 08:20
+            K.tick(cfg, st, minute(i), lambda _, i=i: "v2" if i >= 30 else "v1")
+            if i == 40:
+                K.add_alarm(cfg, st, minute(i), "auto", "auto", "the AI failed", "")
+            rang += [(i, x["level"]) for x in K.due(cfg, st, minute(i))]
+        self.assertEqual(rang, [(300, "rules"), (300, "auto")])  # both wait for 08:00
+
+    def test_only_our_live_patch_counts(self):
+        cfg = {"sources": [{"name": "chat"}, {"name": "page", "always": True}],
+               "live": {"match": ["patch.*releas"], "skip": ["scheduled"]}}
+        self.assertTrue(K.matters(cfg, "chat", "patch 2 released"))
+        self.assertFalse(K.matters(cfg, "chat", "patch 2 scheduled to release"))
+        self.assertTrue(K.matters(cfg, "page", "any line"))
 
     def test_evening_alarm_goes_quiet_at_night(self):
         cfg = {"sources": [], "alarm": {}, "night": {"from": "23:00", "to": "08:00"}}

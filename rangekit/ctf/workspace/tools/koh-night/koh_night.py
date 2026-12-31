@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""King-of-the-Hill night watch: notice rule changes and losing streaks, wake a person, gate new bots.
+"""King-of-the-Hill night watch: notice rule changes and losing streaks, gate new bots. Silent at night.
 
   python3 -I koh_night.py -c config.json tick          one check of every source (night.ps1 loops this)
   python3 -I koh_night.py -c config.json status        open alarms, sources, deploy switch
-  python3 -I koh_night.py -c config.json ack           I am awake: stop ringing
-  python3 -I koh_night.py -c config.json test-alarm    ring once, to test the speakers before sleeping
+  python3 -I koh_night.py -c config.json ack           seen it: stop ringing
+  python3 -I koh_night.py -c config.json test-alarm    ring once, to test the speakers
   python3 -I koh_night.py -c config.json check         at the start: does everything the night needs work?
   python3 -I koh_night.py -c config.json gate NEW OLD  play NEW and OLD against the pool, PASS, FAIL or NO-SIGNAL
   python3 -I koh_night.py -c config.json deploy NEW    upload a bot that passed the gate
@@ -50,7 +50,7 @@ def write_json(path, obj):
 
 def new_state():
     return {'sources': {}, 'alarms': [], 'last_rules': None, 'paused': False, 'deploys': [], 'heartbeat': None,
-            'queue': [], 'engine': None, 'current': None, 'docs': None, 'wakes': {}}
+            'queue': [], 'engine': None, 'current': None, 'docs': None}
 
 
 class Ctx:
@@ -254,55 +254,39 @@ def tick(cfg, st, now, fetcher):
     return events
 
 
-def night_of(cfg, now):
-    """The date a night began, or None by day. Without a "night" block every hour counts as day."""
+def is_night(cfg, now):
+    """Inside the "night" hours nothing makes a sound. Without that block every hour counts as day."""
     n = cfg.get('night')
     if not n:
-        return None
+        return False
     t, a, b = now.strftime('%H:%M'), n['from'], n['to']
-    if not (a <= t < b if a < b else t >= a or t < b):
-        return None
-    return ((now - dt.timedelta(days=1)) if a > b and t < b else now).strftime('%Y-%m-%d')
+    return a <= t < b if a < b else t >= a or t < b
 
 
 def matters(cfg, name, detail):
     """Is this our game's patch going live, and not a hint, a preview or another game's news?"""
-    n = cfg.get('night')
-    if not n or any(s['name'] == name and s.get('wake') for s in cfg['sources']):
+    live = cfg.get('live')
+    if not live or any(s['name'] == name and s.get('always') for s in cfg['sources']):
         return True
     def found(patterns, line):
-        return any(re.search(p, line, re.I) for p in n.get(patterns, []))
+        return any(re.search(p, line, re.I) for p in live.get(patterns, []))
 
-    return any(found('wake_match', x) and not found('skip', x) for x in detail.splitlines())
+    return any(found('match', x) and not found('skip', x) for x in detail.splitlines())
 
 
 def add_alarm(cfg, st, now, name, level, head, detail):
-    wake = may_wake(cfg, st, now, name, level, detail)
     st['alarms'].append({'at': now.strftime(FMT), 'source': name, 'level': level, 'head': head, 'detail': detail,
-                         'acked': None, 'rings': 0, 'last_ring': None, 'wake': wake})
-
-
-def may_wake(cfg, st, now, name, level, detail):
-    """People sleep. At night only a rules line that matches wake_match (and not skip), or any change of a source
-    with "wake": true, may ring, and only max_wakes times a night."""
-    n, key = cfg.get('night') or {}, night_of(cfg, now)
-    if key is None:
-        return False
-    # with an AI on duty the person sleeps on: only its failure (level "auto") may wake
-    hit = level == 'auto' if cfg.get('auto', {}).get('agent_cmd') else level == 'rules' and matters(cfg, name, detail)
-    used = st.setdefault('wakes', {})
-    if not hit or used.get(key, 0) >= n.get('max_wakes', 1):
-        return False
-    used[key] = used.get(key, 0) + 1
-    return True
+                         'acked': None, 'rings': 0, 'last_ring': None})
 
 
 def due(cfg, st, now):
     """Alarms that must ring now: every repeat_minutes until acknowledged, at most max_rings.
-    At night everything not marked `wake` is held and comes as one morning alarm."""
-    a, out, night = cfg.get('alarm', {}), [], night_of(cfg, now)
+    At night nothing rings, whatever happened: it all comes as one morning alarm."""
+    a, out = cfg.get('alarm', {}), []
+    if is_night(cfg, now):
+        return out
     for x in st['alarms']:
-        if x['acked'] or x['rings'] >= a.get('max_rings', 5) or (night and not x.get('wake')):
+        if x['acked'] or x['rings'] >= a.get('max_rings', 5):
             continue
         pause = dt.timedelta(minutes=a.get('repeat_minutes', 3))
         if x['last_ring'] and now - dt.datetime.strptime(x['last_ring'], FMT) < pause:
@@ -356,7 +340,7 @@ def deploy(ctx, bot):
             return False, 'NOT deployed: ' + why
         if not uploads_left(ctx.cfg, st, now):
             add_alarm(ctx.cfg, st, now, 'deploy', 'deploy', 'upload %s by hand' % os.path.abspath(bot), report['new'])
-            return False, 'NOT deployed: automatic upload is off, paused or at its daily cap; a person will be called'
+            return False, 'NOT deployed: automatic upload is off, paused or at its daily cap; left for a person, who is told by day'
         try:
             argv = [x.format(bot=os.path.abspath(bot), sha=report['new']) for x in ctx.cfg['upload_cmd']]
             code = subprocess.run(argv, cwd=ctx.base, timeout=120).returncode

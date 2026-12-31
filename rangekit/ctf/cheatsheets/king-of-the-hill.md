@@ -46,9 +46,9 @@ If changes are announced in advance, do not spend hours on small parameter gains
 
 ## Nights
 
-Rules may change at night with little notice. Before the first night, name who can be woken and a backup.
-For head-to-head bot games, `tools\koh-night\` watches the sources, lets an AI adapt the bot and wakes a
-person only when that fails. Test the PC alarm before relying on it.
+Rules may change at night with little notice. Before the first night, decide what runs by itself.
+For head-to-head bot games, `tools\koh-night\` watches the sources, lets an AI adapt the bot and upload it,
+and stays silent at night. Try it by day before relying on it.
 
 ## Regular check (every few hours, and after each change)
 
