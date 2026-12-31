@@ -26,7 +26,8 @@ def load(name):
 
 def read_feed(path):
     feed = []
-    with open(path, encoding='utf-8-sig') as f:
+    # the operator names both files on the command line
+    with open(path, encoding='utf-8-sig') as f:  # NOSONAR  # skipcq: PTC-W6004
         for line in f:
             m = re.match(r'(\d{4}-\d\d-\d\d \d\d:\d\d) ', line)
             if m:
@@ -34,17 +35,35 @@ def read_feed(path):
     return sorted(feed, key=lambda item: item[0])
 
 
+def load_config(path, ranked):
+    """The config with only the sources a replay can feed."""
+    with open(path, encoding='utf-8-sig') as f:  # NOSONAR  # skipcq: PTC-W6004
+        cfg = json.load(f)
+    cfg['sources'] = [s for s in cfg['sources']
+                      if (s['kind'] == 'file' and s.get('watch') == 'match') or (ranked and s.get('type') == 'rank')]
+    return cfg
+
+
+def step(K, cfg, st, now, fetcher):
+    """One replayed tick: print the AI jobs it would start and the alarms it would ring."""
+    for name, level, _, detail in K.tick(cfg, st, now, fetcher):
+        if level == 'rules' and K.matters(cfg, name, detail):
+            night = ' (night)' if K.is_night(cfg, now) else ''
+            print(f"{now.strftime('%d %H:%M')} AI JOB{night} {detail.splitlines()[0][:90]}")
+    for x in K.due(cfg, st, now):
+        if x['rings'] == 1:
+            print(f"{now.strftime('%d %H:%M')} RINGS {x['level']:<6s} {x['head']}")
+            x['acked'] = 'replay'  # someone answers the first ring
+
+
 def main(argv):
     if len(argv) not in (2, 4):
         sys.exit(__doc__)
     K, R = load('koh_night'), load('ranks')
-    with open(argv[0], encoding='utf-8-sig') as f:
-        cfg = json.load(f)
-    feed, snaps = read_feed(argv[1]), argv[2:]
+    snaps = argv[2:]
+    cfg, feed = load_config(argv[0], bool(snaps)), read_feed(argv[1])
     if not feed:
         sys.exit('no "YYYY-MM-DD HH:MM text" lines in ' + argv[1])
-    cfg['sources'] = [s for s in cfg['sources']
-                      if (s['kind'] == 'file' and s.get('watch') == 'match') or (snaps and s.get('type') == 'rank')]
     # start one step early so that the first look, which never rings, sees an empty feed
     now, end = feed[0][0] - dt.timedelta(minutes=2), feed[-1][0] + dt.timedelta(hours=1)
 
@@ -55,14 +74,7 @@ def main(argv):
 
     st = K.new_state()
     while now <= end:
-        for name, level, _, detail in K.tick(cfg, st, now, fetcher):
-            if level == 'rules' and K.matters(cfg, name, detail):
-                night = ' (night)' if K.is_night(cfg, now) else ''
-                print('%s AI JOB%s %s' % (now.strftime('%d %H:%M'), night, detail.splitlines()[0][:90]))
-        for x in K.due(cfg, st, now):
-            if x['rings'] == 1:
-                print('%s RINGS %-6s %s' % (now.strftime('%d %H:%M'), x['level'], x['head']))
-                x['acked'] = 'replay'  # someone answers the first ring
+        step(K, cfg, st, now, fetcher)
         now += dt.timedelta(minutes=2)
 
 

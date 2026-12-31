@@ -47,7 +47,8 @@ RUNNING = set()  # shell processes of the runs in progress
 def kill_tree(process):
     """End the shell and everything it started: a game server left behind would keep its port."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],  # skipcq: BAN-B607
+                       capture_output=True, check=False)
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -58,7 +59,9 @@ def kill_tree(process):
 def run_command(command, handle, timeout):
     """Run through the shell and return the exit code; raises TimeoutExpired after ending the whole tree."""
     group = {} if os.name == "nt" else {"start_new_session": True}
-    with subprocess.Popen(command, shell=True, stdout=handle, stderr=subprocess.STDOUT, **group) as process:
+    # the command line is the operator's own, from CONFIG or their config file
+    with subprocess.Popen(command, shell=True, stdout=handle,  # NOSONAR  # skipcq: BAN-B602
+                          stderr=subprocess.STDOUT, **group) as process:
         RUNNING.add(process)
         try:
             return process.wait(timeout=timeout)
@@ -91,19 +94,49 @@ def run_one(cfg, name, params, port):
     return row
 
 
+def finished(table, fields):
+    """Names of the runs already recorded as ok; creates the table when there is none."""
+    if not os.path.exists(table):
+        with open(table, "w", newline="", encoding="utf-8") as handle:
+            csv.DictWriter(handle, fields).writeheader()
+        return set()
+    with open(table, newline="", encoding="utf-8") as handle:
+        # Only finished runs are skipped; timeouts and crashes are tried again.
+        return {row["name"] for row in csv.DictReader(handle) if row["status"] == "ok"}
+
+
+def record(cfg, fields, row, wins):
+    """Append one result and report what is worth seeing."""
+    with open(os.path.join(cfg["out_dir"], "results.csv"), "a", newline="", encoding="utf-8") as handle:
+        csv.DictWriter(handle, fields).writerow(row)
+    if row["win"]:
+        wins.append(row["name"])
+        with open(os.path.join(cfg["out_dir"], "WIN.txt"), "a", encoding="utf-8") as handle:
+            handle.write(row["name"] + "\n")
+        print("WIN", row["name"], flush=True)
+    elif row["status"] != "ok":
+        print(row["status"], row["name"], flush=True)
+
+
+def run_threads(threads, pending):
+    for thread in threads:
+        thread.start()
+    try:
+        for thread in threads:
+            thread.join()
+    except KeyboardInterrupt:  # the runs are in their own sessions, so Ctrl+C does not reach them by itself
+        while not pending.empty():
+            pending.get_nowait()
+        for process in RUNNING.copy():
+            kill_tree(process)
+        raise
+
+
 def sweep(cfg):
     """Run all combinations not yet recorded. Returns (number run now, names that won)."""
     os.makedirs(cfg["out_dir"], exist_ok=True)
-    table = os.path.join(cfg["out_dir"], "results.csv")
     fields = ["name", "status", "win", *re.compile(cfg["result"]).groupindex]
-    done = set()
-    if os.path.exists(table):
-        with open(table, newline="", encoding="utf-8") as handle:
-            # Only finished runs are skipped; timeouts and crashes are tried again.
-            done = {row["name"] for row in csv.DictReader(handle) if row["status"] == "ok"}
-    else:
-        with open(table, "w", newline="", encoding="utf-8") as handle:
-            csv.DictWriter(handle, fields).writeheader()
+    done = finished(os.path.join(cfg["out_dir"], "results.csv"), fields)
     pending = queue.Queue()
     for job in jobs(cfg["grid"]):
         if job[0] not in done:
@@ -119,28 +152,9 @@ def sweep(cfg):
                 return
             row = run_one(cfg, name, params, cfg["base_port"] + index)
             with lock:
-                with open(table, "a", newline="", encoding="utf-8") as handle:
-                    csv.DictWriter(handle, fields).writerow(row)
-                if row["win"]:
-                    wins.append(name)
-                    with open(os.path.join(cfg["out_dir"], "WIN.txt"), "a", encoding="utf-8") as handle:
-                        handle.write(name + "\n")
-                    print("WIN", name, flush=True)
-                elif row["status"] != "ok":
-                    print(row["status"], name, flush=True)
+                record(cfg, fields, row, wins)
 
-    threads = [threading.Thread(target=worker, args=(i,)) for i in range(cfg["workers"])]
-    for thread in threads:
-        thread.start()
-    try:
-        for thread in threads:
-            thread.join()
-    except KeyboardInterrupt:  # the runs are in their own sessions, so Ctrl+C does not reach them by itself
-        while not pending.empty():
-            pending.get_nowait()
-        for process in list(RUNNING):
-            kill_tree(process)
-        raise
+    run_threads([threading.Thread(target=worker, args=(i,)) for i in range(cfg["workers"])], pending)
     return total, wins
 
 
@@ -168,6 +182,6 @@ if __name__ == "__main__":
     else:
         settings = dict(CONFIG)
         if len(sys.argv) > 1:
-            with open(sys.argv[1], encoding="utf-8") as config_file:
+            with open(sys.argv[1], encoding="utf-8") as config_file:  # NOSONAR  # skipcq: PTC-W6004
                 settings.update(json.load(config_file))
         sys.exit(0 if sweep(settings)[1] else 1)

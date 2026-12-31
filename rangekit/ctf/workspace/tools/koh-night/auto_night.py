@@ -61,6 +61,30 @@ ARCHIVES = ('.zip', '.tar', '.gz', '.tgz', '.xz', '.7z')  # never the engine the
 OLD_ENGINE = '; judged by the old engine, no new one was downloaded'
 
 
+def download(ctx, argv_template, out):
+    """Run the fetch command into `out`. Returns its exit code, -1 when it could not run."""
+    try:
+        argv = [x.format(base=ctx.base, out=out) for x in argv_template]
+        return subprocess.run(argv, cwd=out, timeout=300, check=False).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return -1
+
+
+def unpack(folder):
+    for z in glob.glob(folder + '/**/*.zip', recursive=True):
+        try:
+            with zipfile.ZipFile(z) as f:  # extractall drops absolute paths and ".."
+                if sum(m.file_size for m in f.infolist()) < 500_000_000:
+                    f.extractall(z + '.d')  # NOSONAR  size checked above
+        except (zipfile.BadZipFile, RuntimeError, OSError):
+            log('cannot unpack', os.path.basename(z))
+
+
+def engines_in(folder, pattern):
+    found = glob.glob(folder + '/**/' + pattern, recursive=True)
+    return [p for p in found if os.path.isfile(p) and not p.lower().endswith(ARCHIVES)]
+
+
 def fetch_new(ctx, keep):
     """Download with the configured command until the engine really is a new one, or give up waiting."""
     a, old = ctx.cfg['auto'], K.sha(ctx.engine(ctx.read()))
@@ -69,27 +93,15 @@ def fetch_new(ctx, keep):
     for i in range(a.get('fetch_tries', 4)):  # "released" is often announced before the file is there
         if i:
             time.sleep(60 * a.get('fetch_wait_minutes', 5))
-        d = os.path.join(keep, 'fetch%d' % i)
+        d = os.path.join(keep, f'fetch{i}')
         os.makedirs(d)
-        try:
-            argv = [x.format(base=ctx.base, out=d) for x in a['fetch_cmd']]
-            code = subprocess.run(argv, cwd=d, timeout=300).returncode
-        except (OSError, subprocess.TimeoutExpired):
-            code = -1
-        for z in glob.glob(d + '/**/*.zip', recursive=True):
-            try:
-                with zipfile.ZipFile(z) as f:  # extractall drops absolute paths and ".."
-                    if sum(m.file_size for m in f.infolist()) < 500_000_000:
-                        f.extractall(z + '.d')
-            except (zipfile.BadZipFile, RuntimeError, OSError):
-                log('cannot unpack', os.path.basename(z))
-        pattern = d + '/**/' + a.get('engine_glob', 'engine*')
-        found = [p for p in glob.glob(pattern, recursive=True)
-                 if os.path.isfile(p) and not p.lower().endswith(ARCHIVES)]
+        code = download(ctx, a['fetch_cmd'], d)
+        unpack(d)
+        found = engines_in(d, a.get('engine_glob', 'engine*'))
         fresh = [p for p in sorted(found, key=K.natural)[-1:] if K.sha(p) != old]
         log('fetch', i + 1, 'exit', code, 'engines', len(found), 'new', [os.path.basename(p) for p in fresh])
         if fresh:
-            os.chmod(fresh[0], 0o755)
+            os.chmod(fresh[0], 0o700)
             return d, fresh[0]
     return d, None
 
@@ -98,16 +110,16 @@ TITLES = {'rules': 'adapt our King of the Hill bot to new rules',
           'pool': 'improve our King of the Hill bot against newly published opponents (the rules did not change)'}
 
 
-def prepare(ctx, job, keep, briefs, got):
+def prepare(ctx, job, briefs, got):
     st, cfg, ext = ctx.read(), ctx.cfg, bot_ext(ctx)
     os.makedirs(job + '/pool')
-    with open(job + '/brief.md', 'w', encoding='utf-8') as out:
+    with open(job + '/brief.md', 'w', encoding='utf-8') as out:  # NOSONAR  # skipcq: PTC-W6004
         for b in briefs:
             if os.path.exists(b):
-                with open(b, encoding='utf-8') as f:
+                with open(b, encoding='utf-8') as f:  # NOSONAR  # skipcq: PTC-W6004
                     out.write(f.read() + '\n')
     for i, p in enumerate(K.pool_files(cfg, ctx.base)):
-        shutil.copyfile(p, '%s/pool/%03d%s' % (job, i, ext))
+        shutil.copyfile(p, f'{job}/pool/{i:03d}{ext}')
     if cfg['auto'].get('kit'):
         shutil.copytree(ctx.path(cfg['auto']['kit']), job + '/kit')
     new = got[0] if got else st.get('docs')  # an improvement job needs the current rules too
@@ -118,119 +130,190 @@ def prepare(ctx, job, keep, briefs, got):
         shutil.copytree(prev, job + '/previous', symlinks=True)
     shutil.copyfile(ctx.current(st), job + '/current' + ext)
     shutil.copyfile(ctx.engine(st), job + '/engine')
-    os.chmod(job + '/engine', 0o755)
+    os.chmod(job + '/engine', 0o700)
     for name in ('koh_night.py', 'koh_gate.py'):
         shutil.copyfile(os.path.join(HERE, name), os.path.join(job, name))
     g = dict(cfg['gate'], engine='engine', pool='pool/*')
     K.write_json(job + '/job.json', {'sources': [], 'current_bot': 'current' + ext, 'gate': g})
 
 
-def one_job(ctx, briefs, reason='rules'):
-    """Returns (done, message)."""
+def take_new_engine(ctx, reason, keep):
+    """(what was downloaded, note for the result when a download was due and brought no new engine)."""
+    if reason != 'rules':
+        return None, ''
+    got = fetch_new(ctx, keep)
+    if not got:
+        return None, ''
+    if not got[1]:
+        return got, OLD_ENGINE
+    with ctx.state() as st:
+        st['engine'], st['docs'] = got[1], got[0]
+    log('new engine', K.sha(got[1])[:16])
+    return got, ''
+
+
+def ask_ai(a, job, keep, n, prompt):
+    """Let the AI work on the job folder once."""
+    with open(job + '/TASK.md', 'w', encoding='utf-8') as f:  # NOSONAR  # skipcq: PTC-W6004
+        f.write(prompt)
+    log('attempt', n, 'AI starts')
+    with open(f'{keep}/agent{n}.log.txt', 'wb') as f:  # NOSONAR  # skipcq: PTC-W6004
+        try:
+            argv, env = K.sandbox(a, job, a['agent_cmd'])
+            code = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
+                                  timeout=60 * a.get('agent_minutes', 40), check=False).returncode
+        except subprocess.TimeoutExpired:
+            code = 'timeout'  # it may still have saved a usable bot
+    log('attempt', n, 'AI ended:', code)
+
+
+def usable(path, a):
+    if os.path.islink(path) or not os.path.isfile(path):
+        return False
+    return 0 < os.path.getsize(path) <= a.get('max_bytes', 65536)
+
+
+def send(ctx, bot):
+    """Upload, retrying a refused upload: a round may accept only one change, so wait for the next."""
     a = ctx.cfg['auto']
-    root = os.path.join(ctx.sdir, 'jobs', dt.datetime.now().strftime('%Y%m%d%H%M%S'))
-    keep, job = root + '/keep', root + '/work'
-    os.makedirs(keep)
-    os.makedirs(job)
-    started = ctx.read()['last_rules']
-    got = fetch_new(ctx, keep) if reason == 'rules' else None
-    if got and got[1]:
-        with ctx.state() as st:
-            st['engine'], st['docs'] = got[1], got[0]
-        log('new engine', K.sha(got[1])[:16])
-    stale = OLD_ENGINE if got and not got[1] else ''  # a fetch was due and brought nothing new
-    prepare(ctx, job, keep, briefs, got)
-    ext = bot_ext(ctx)
-    old = os.path.join(keep, 'old' + ext)
-    shutil.copyfile(job + '/current' + ext, old)
-    feedback, why = '', 'no attempt'
-    for n in range(1, a.get('attempts', 3) + 1):
-        minutes = a.get('agent_minutes', 40)
-        with open(job + '/TASK.md', 'w', encoding='utf-8') as f:
-            f.write(TASK.format(title=TITLES[reason], minutes=minutes, ext=ext, feedback=feedback))
-        out = job + '/candidate' + ext
+    for i in range(a.get('upload_tries', 4)):
+        if i:
+            time.sleep(60 * a.get('upload_wait_minutes', 10))
+        done, text = K.deploy(ctx, bot)
+        log(text)
+        if done or not text.startswith('upload command failed'):
+            break
+    return done, text
+
+
+def keep_notes(ctx, job):
+    """Keep the AI's sources for the next job."""
+    if not os.path.isdir(job + '/dev'):
+        return
+    dev = os.path.join(ctx.sdir, 'dev')
+    if os.path.isdir(dev):
+        shutil.rmtree(dev)
+    shutil.copytree(job + '/dev', dev, symlinks=True)  # links stay links: nothing outside is copied
+
+
+class Job:
+    """One rule change or pool refresh: folders, the bot to beat, and the attempts on it."""
+    def __init__(self, ctx, briefs, reason):
+        self.ctx, self.reason = ctx, reason
+        root = os.path.join(ctx.sdir, 'jobs', dt.datetime.now().strftime('%Y%m%d%H%M%S'))
+        self.keep, self.work = root + '/keep', root + '/work'
+        os.makedirs(self.keep)
+        os.makedirs(self.work)
+        self.started = ctx.read()['last_rules']
+        got, self.stale = take_new_engine(ctx, reason, self.keep)
+        prepare(ctx, self.work, briefs, got)
+        self.ext = bot_ext(ctx)
+        self.old = os.path.join(self.keep, 'old' + self.ext)
+        shutil.copyfile(self.work + '/current' + self.ext, self.old)
+        self.why = 'no attempt'
+
+    def superseded(self):
+        return self.ctx.read()['last_rules'] != self.started
+
+    def attempt(self, n, feedback):
+        """Returns (done, message) when the job is settled, else None."""
+        a = self.ctx.cfg['auto']
+        out = self.work + '/candidate' + self.ext
         if os.path.lexists(out):
             os.remove(out)
-        log('attempt', n, 'AI starts')
-        with open(keep + '/agent%d.log.txt' % n, 'wb') as f:
-            try:
-                argv, env = K.sandbox(a, job, a['agent_cmd'])
-                code = subprocess.run(argv, env=env, stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT,
-                                      timeout=60 * minutes).returncode
-            except subprocess.TimeoutExpired:
-                code = 'timeout'  # it may still have saved a usable bot
-        log('attempt', n, 'AI ended:', code)
-        if os.path.islink(out) or not os.path.isfile(out) or not 0 < os.path.getsize(out) <= a.get('max_bytes', 65536):
-            why = 'the AI left no usable candidate' + ext
-        else:
-            bot = keep + '/candidate%d%s' % (n, ext)
-            shutil.copyfile(out, bot)  # judged and uploaded from here, out of the AI's reach
-            try:
-                r = K.run_gate(ctx, bot, old, random.Random())
-            except SystemExit as e:
-                return False, str(e)
-            why = 'gate %s: new %.2f, old %.2f, %d opponents, errors %s' % (
-                r['verdict'], r['new_rate'], r['old_rate'], r['opponents'], r['errors'])
-            log(why)
-            if r['verdict'] == 'PASS':
-                for i in range(a.get('upload_tries', 4)):  # a round may accept only one change: wait for the next
-                    if i:
-                        time.sleep(60 * a.get('upload_wait_minutes', 10))
-                    done, text = K.deploy(ctx, bot)
-                    log(text)
-                    if done or not text.startswith('upload command failed'):
-                        break
-                if done and os.path.isdir(job + '/dev'):
-                    dev = os.path.join(ctx.sdir, 'dev')
-                    if os.path.isdir(dev):
-                        shutil.rmtree(dev)
-                    shutil.copytree(job + '/dev', dev, symlinks=True)  # links stay links: nothing outside is copied
-                if done or ctx.read()['last_rules'] == started:
-                    return done, '%s (%s)%s' % (text, why, stale)
-        if ctx.read()['last_rules'] != started:
+        ask_ai(a, self.work, self.keep, n, TASK.format(
+            title=TITLES[self.reason], minutes=a.get('agent_minutes', 40), ext=self.ext, feedback=feedback))
+        if not usable(out, a):
+            self.why = 'the AI left no usable candidate' + self.ext
+            return None
+        bot = f'{self.keep}/candidate{n}{self.ext}'
+        shutil.copyfile(out, bot)  # judged and uploaded from here, out of the AI's reach
+        return self.judge(bot)
+
+    def judge(self, bot):
+        try:
+            r = K.run_gate(self.ctx, bot, self.old, random.Random())
+        except K.GateError as e:
+            return False, str(e)
+        self.why = (f"gate {r['verdict']}: new {r['new_rate']:.2f}, old {r['old_rate']:.2f}, "
+                    f"{r['opponents']} opponents, errors {r['errors']}")
+        log(self.why)
+        if r['verdict'] != 'PASS':
+            return None
+        done, text = send(self.ctx, bot)
+        if done:
+            keep_notes(self.ctx, self.work)
+        elif self.superseded():
+            return None
+        return done, f'{text} ({self.why}){self.stale}'
+
+
+def one_job(ctx, briefs, reason='rules'):
+    """Returns (done, message)."""
+    job = Job(ctx, briefs, reason)
+    feedback = ''
+    for n in range(1, ctx.cfg['auto'].get('attempts', 3) + 1):
+        result = job.attempt(n, feedback)
+        if result:
+            return result
+        if job.superseded():
             return False, 'superseded'  # the rules changed again: the next job starts from those
-        feedback = ('\n## Last attempt\n\nAttempt %d was not good enough: %s. '
-                    'Your files are still here. Try a different idea.\n' % (n, why))
-    return False, why
+        feedback = (f'\n## Last attempt\n\nAttempt {n} was not good enough: {job.why}. '
+                    'Your files are still here. Try a different idea.\n')
+    return False, job.why
+
+
+def take_queue(ctx):
+    """(briefs, reason, how often they were tried before); counts this try."""
+    with ctx.state() as st:
+        mine = [q['brief'] for q in st['queue']]
+        reason = 'rules' if any(q.get('why', 'rules') == 'rules' for q in st['queue']) else 'pool'
+        tries = max((q['tries'] for q in st['queue']), default=0)
+        for q in st['queue']:
+            q['tries'] += 1
+    return mine, reason, tries
+
+
+def settle(ctx, mine, reason, done, text):
+    with ctx.state() as st:
+        st['queue'] = [q for q in st['queue'] if q['brief'] not in mine]
+        # solved: the morning message is "done", not "wake up". Not when the old engine had to judge.
+        if done and reason == 'rules' and not text.endswith(OLD_ENGINE):
+            for x in st['alarms']:
+                if x['level'] == 'rules' and not x['acked']:
+                    x['acked'] = 'solved by the AI'
+        # no better bot than yesterday's is not an emergency
+        if done or (reason == 'rules' and (text != 'superseded' or not st['queue'])):
+            K.add_alarm(st, dt.datetime.now(), 'auto', 'done' if done else 'auto', text,
+                        'log: ' + os.path.join(ctx.sdir, 'jobs'))
+
+
+def work(ctx):
+    while True:
+        mine, reason, tries = take_queue(ctx)
+        if not mine:
+            return
+        if tries >= 2:  # it was cut off twice, for example by a reboot
+            done, text = False, 'the job was interrupted twice'
+        else:
+            try:
+                done, text = one_job(ctx, mine, reason)
+            except Exception as e:
+                done, text = False, f'{type(e).__name__}: {e}'
+        log('RESULT', done, text)
+        settle(ctx, mine, reason, done, text)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('-c', '--config', required=True)
     ctx = K.Ctx(ap.parse_args().config)
-    with open(ctx.lockfile('worker'), 'w') as lock:
+    with open(ctx.lockfile('worker'), 'w') as lock:  # NOSONAR  # skipcq: PTC-W6004
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError:
             sys.exit('another worker is running')
-        while True:
-            with ctx.state() as st:
-                mine = [q['brief'] for q in st['queue']]
-                reason = 'rules' if any(q.get('why', 'rules') == 'rules' for q in st['queue']) else 'pool'
-                tries = max([q['tries'] for q in st['queue']], default=0)
-                for q in st['queue']:
-                    q['tries'] += 1
-            if not mine:
-                return
-            if tries >= 2:  # it was cut off twice, for example by a reboot
-                done, text = False, 'the job was interrupted twice'
-            else:
-                try:
-                    done, text = one_job(ctx, mine, reason)
-                except Exception as e:
-                    done, text = False, '%s: %s' % (type(e).__name__, e)
-            log('RESULT', done, text)
-            with ctx.state() as st:
-                st['queue'] = [q for q in st['queue'] if q['brief'] not in mine]
-                # solved: the morning message is "done", not "wake up". Not when the old engine had to judge.
-                if done and reason == 'rules' and not text.endswith(OLD_ENGINE):
-                    for x in st['alarms']:
-                        if x['level'] == 'rules' and not x['acked']:
-                            x['acked'] = 'solved by the AI'
-                # no better bot than yesterday's is not an emergency
-                if done or (reason == 'rules' and (text != 'superseded' or not st['queue'])):
-                    K.add_alarm(ctx.cfg, st, dt.datetime.now(), 'auto', 'done' if done else 'auto', text,
-                                'log: ' + os.path.join(ctx.sdir, 'jobs'))
+        work(ctx)
 
 
 if __name__ == '__main__':

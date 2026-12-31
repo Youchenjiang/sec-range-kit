@@ -73,7 +73,7 @@ class FilesTests(unittest.TestCase):
     def test_example_config_runs_the_night_unattended(self):
         cfg = json.loads((KOH / "config.example.json").read_text(encoding="utf-8"))
         self.assertTrue(cfg["auto_upload"])  # nobody is up to upload by hand
-        self.assertEqual({"from", "to"}, set(cfg["night"]))
+        self.assertEqual(set(cfg["night"]), {"from", "to"})
         for source in cfg["sources"] + [cfg["live"]]:
             for pattern in source.get("match", []) + source.get("ignore", []) + source.get("skip", []):
                 re.compile(pattern)
@@ -84,7 +84,7 @@ class FilesTests(unittest.TestCase):
     @unittest.skipUnless(HAVE_PWSH, "pwsh is required to parse scripts")
     def test_night_script_parses(self):
         failures, output = parse_failures([KOH / "night.ps1"])
-        self.assertEqual(0, failures, output)
+        self.assertEqual(failures, 0, output)
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("powershell"), "night.ps1 runs in Windows PowerShell")
     def test_night_script_rings_when_kali_cannot_start(self):
@@ -94,7 +94,7 @@ class FilesTests(unittest.TestCase):
             argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(KOH / "night.ps1"),
                     "-Config", "c.json", "-Seconds", "0", "-Ticks", "3", "-SkipCheck", "-Quiet"]
             r = subprocess.run(argv, cwd=d, capture_output=True, text=True, timeout=120, check=False)
-        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("RING", r.stdout)
 
     @unittest.skipUnless(os.name == "nt" and shutil.which("powershell"), "night.ps1 runs in Windows PowerShell")
@@ -105,7 +105,7 @@ class FilesTests(unittest.TestCase):
             argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(KOH / "night.ps1"),
                     "-Config", "c.json", "-Seconds", "0", "-Ticks", "4", "-Quiet"]
             r = subprocess.run(argv, cwd=d, capture_output=True, text=True, timeout=120, check=False)
-        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("check failed (4)", r.stdout)
         self.assertNotIn("RING", r.stdout)
 
@@ -114,9 +114,10 @@ class FilesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             snap = {"captured_at": T0.isoformat(), "game": {"ok": True, "ours": {"rank": 7}}}
             (Path(d) / "rank_1.json").write_text(json.dumps(snap), encoding="utf-8")
-            self.assertEqual([7], [r["rank"] for r in ranks.rows(d, "game", now=minute(10))])
+            self.assertEqual([r["rank"] for r in ranks.rows(d, "game", now=minute(10))], [7])
+            later = minute(600)
             with self.assertRaises(RuntimeError):
-                ranks.rows(d, "game", now=minute(600))
+                ranks.rows(d, "game", now=later)
 
 
 @unittest.skipUnless(POSIX, "needs fcntl")
@@ -202,8 +203,8 @@ class WatchTests(unittest.TestCase):
             ctx = types.SimpleNamespace(cfg={"auto": auto}, base=d, read=lambda: {},
                                         engine=lambda _: os.path.join(d, "engine"))
             engine = night.fetch_new(ctx, os.path.join(d, "keep"))[1]
-            self.assertEqual("engine", os.path.basename(engine or ""))
-            self.assertEqual("new", Path(engine).read_text(encoding="utf-8"))
+            self.assertEqual(os.path.basename(engine or ""), "engine")
+            self.assertEqual(Path(engine).read_text(encoding="utf-8"), "new")
 
     def test_recovery_after_error_keeps_baseline(self):
         _, out = self.run_feed({"name": "r", "kind": "file"}, ["v1", OSError("x"), "v2"])
@@ -240,7 +241,7 @@ class WatchTests(unittest.TestCase):
         for i in range(0, 330, 10):  # 03:00 to 08:20
             K.tick(cfg, st, minute(i), lambda _, i=i: "v2" if i >= 30 else "v1")
             if i == 40:
-                K.add_alarm(cfg, st, minute(i), "auto", "auto", "the AI failed", "")
+                K.add_alarm(st, minute(i), "auto", "auto", "the AI failed", "")
             rang += [(i, x["level"]) for x in K.due(cfg, st, minute(i))]
         self.assertEqual(rang, [(300, "rules"), (300, "auto")])  # both wait for 08:00
 
@@ -297,10 +298,6 @@ class CliTests(unittest.TestCase):
 
     def go(self, *args):
         return self.run_tool("koh_night.py", *args)
-
-    def state(self):
-        with open(self.d + "/state/state.json") as f:
-            return json.load(f)
 
     def uploads(self):
         path = self.d + "/uploaded"
@@ -394,6 +391,10 @@ class CliTests(unittest.TestCase):
 @unittest.skipUnless(SANDBOX, "needs a working bwrap")
 class AutoTests(CliTests):
     """The unattended path. The AI is a stand-in script; the sandbox is the real one."""
+
+    def state(self):
+        with open(self.d + "/state/state.json") as f:
+            return json.load(f)
 
     def night(self):
         return self.run_tool("auto_night.py")

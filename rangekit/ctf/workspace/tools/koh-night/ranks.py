@@ -19,7 +19,7 @@ import sys
 def rows(folder, game, now=None, max_age=1.5):
     now, out, last = now or dt.datetime.now(), [], None
     for p in sorted(glob.glob(os.path.join(folder, 'rank_*.json'))):
-        with open(p, encoding='utf-8') as f:
+        with open(p, encoding='utf-8') as f:  # NOSONAR  # skipcq: PTC-W6004
             s = json.load(f)
         at = dt.datetime.fromisoformat(s['captured_at']).replace(tzinfo=None)
         if at > now:
@@ -32,7 +32,7 @@ def rows(folder, game, now=None, max_age=1.5):
     if not last or now - last[0] > dt.timedelta(hours=max_age):
         raise RuntimeError('no recent snapshot')
     if not last[1]:
-        raise RuntimeError('snapshot failed: %s' % str(last[2])[:60])
+        raise RuntimeError(f'snapshot failed: {str(last[2])[:60]}')
     return out
 
 

@@ -17,8 +17,12 @@ import subprocess
 FMT = '%Y-%m-%d %H:%M:%S'
 
 
+class GateError(Exception):
+    """The gate cannot be run at all, for example with too few opponents."""
+
+
 def sha(path):
-    with open(path, 'rb') as f:
+    with open(path, 'rb') as f:  # NOSONAR  # skipcq: PTC-W6004
         return hashlib.sha256(f.read()).hexdigest()
 
 
@@ -38,7 +42,7 @@ def pool_files(cfg, base):
 def play(job):
     argv, path, timeout = job
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False)
         out = []
         for p in path:
             v = json.loads(r.stdout)
@@ -50,59 +54,77 @@ def play(job):
         return None
 
 
-def gate(cfg, base, engine, new, old, rnd=None):
-    """Both bots play the same opponents, seeds and seats. PASS needs a clear, not a lucky, improvement."""
-    g = cfg['gate']
-    rnd = rnd or random.Random(1)
-    pool = pool_files(cfg, base)
-    pool = [p for p in pool if sha(p) not in (sha(new), sha(old))]
-    if len(pool) < g.get('min_pool', 5):
-        raise SystemExit('gate: only %d opponents, need %d' % (len(pool), g.get('min_pool', 5)))
-    seeds = [rnd.randrange(1, 10 ** 6) for _ in range(g.get('seeds', 3))]
+def schedule(g, engine, pool, seeds, bots):
+    """Every game to play: both bots, against every opponent, on every seed, from both seats."""
     keys, jobs = [], []
-    for who, me in (('new', new), ('old', old)):
-        for o in pool:
-            for s in seeds:
-                for seat in (0, 1):
-                    a, b = (me, o) if seat == 0 else (o, me)
-                    keys.append((who, o, seat))
-                    argv = [x.format(engine=engine, seed=s, a=a, b=b) for x in g['argv']]
-                    jobs.append((argv, g['scores'], g.get('timeout', 60)))
-    with cf.ThreadPoolExecutor(g.get('jobs', 8)) as ex:
-        res = list(ex.map(play, jobs))
+    games = [(who, o, s, seat) for who in bots for o in pool for s in seeds for seat in (0, 1)]
+    for who, o, s, seat in games:
+        a, b = (bots[who], o) if seat == 0 else (o, bots[who])
+        keys.append((who, o, seat))
+        argv = [x.format(engine=engine, seed=s, a=a, b=b) for x in g['argv']]
+        jobs.append((argv, g['scores'], g.get('timeout', 60)))
+    return keys, jobs
+
+
+def points(mine, theirs):
+    if mine > theirs:
+        return 1.0
+    return 0.5 if mine == theirs else 0.0
+
+
+def tally(keys, results):
+    """Points and score margins per bot, and which games failed."""
     pts, errors, margin = {'new': {}, 'old': {}}, {'new': 0, 'old': 0}, {'new': [], 'old': []}
     broken = set()
-    for (who, o, seat), r in zip(keys, res):
+    for (who, o, seat), r in zip(keys, results):
         if r is None:
             errors[who] += 1
             broken.add((who, o))
             continue
         me, opp = r[seat], r[1 - seat]
         margin[who].append(me - opp)
-        pts[who].setdefault(o, []).append(1.0 if me > opp else 0.5 if me == opp else 0.0)
+        pts[who].setdefault(o, []).append(points(me, opp))
+    return pts, errors, margin, broken
+
+
+def judge(g, used, rate, rnd):
+    """(verdict, new mean, old mean, lower 5% bound of the gain)."""
+    diff = [rate['new'][o] - rate['old'][o] for o in used]
+    boot = sorted(sum(rnd.choice(diff) for _ in diff) / len(diff) for _ in range(2000)) if diff else [0.0]
+    low = boot[int(.05 * len(boot))]
+    new, old = (sum(rate[who].values()) / len(used) if used else 0.0 for who in ('new', 'old'))
+    if len(used) >= g.get('min_pool', 5) and new - old >= g.get('min_gain', .05) and low > 0:
+        return 'PASS', new, old, low
+    # both lose (or win) everything: this pool cannot tell the two apart. Add opponents of our own level.
+    flat = max(new, old) < .05 or min(new, old) > .95
+    return 'NO-SIGNAL' if flat else 'FAIL', new, old, low
+
+
+def gate(cfg, base, engine, new, old, rnd=None):
+    """Both bots play the same opponents, seeds and seats. PASS needs a clear, not a lucky, improvement."""
+    g = cfg['gate']
+    rnd = rnd or random.Random(1)
+    pool = [p for p in pool_files(cfg, base) if sha(p) not in (sha(new), sha(old))]
+    if len(pool) < g.get('min_pool', 5):
+        raise GateError(f"gate: only {len(pool)} opponents, need {g.get('min_pool', 5)}")
+    seeds = [rnd.randrange(1, 10 ** 6) for _ in range(g.get('seeds', 3))]
+    keys, jobs = schedule(g, engine, pool, seeds, {'new': new, 'old': old})
+    with cf.ThreadPoolExecutor(g.get('jobs', 8)) as ex:
+        results = list(ex.map(play, jobs))
+    pts, errors, margin, broken = tally(keys, results)
     # an opponent the engine refuses for both sides says nothing; a failure of only one side counts against it
     skip = {o for o in pool if ('new', o) in broken and ('old', o) in broken}
     used = [o for o in pool if o not in skip]
     n = 2 * len(seeds)
-    name = os.path.basename
     rate = {w: {o: sum(pts[w].get(o, [])) / n for o in used} for w in pts}
-    diff = [rate['new'][o] - rate['old'][o] for o in used]
-    boot = sorted(sum(rnd.choice(diff) for _ in diff) / len(diff) for _ in range(2000)) if diff else [0.0]
-    low = boot[int(.05 * len(boot))]
-
-    def mean(who):
-        return sum(rate[who].values()) / len(used) if used else 0.0
-
-    verdict = len(used) >= g.get('min_pool', 5) and mean('new') - mean('old') >= g.get('min_gain', .05) and low > 0
-    # both lose (or win) everything: this pool cannot tell the two apart. Add opponents of our own level.
-    flat = max(mean('new'), mean('old')) < .05 or min(mean('new'), mean('old')) > .95
-    return {'verdict': 'PASS' if verdict else 'NO-SIGNAL' if flat else 'FAIL',
+    verdict, mean_new, mean_old, low = judge(g, used, rate, rnd)
+    return {'verdict': verdict,
             'margin': {w: round(sum(v) / len(v), 2) if v else None for w, v in margin.items()},
             'new': sha(new), 'old': sha(old), 'engine': sha(engine),
-            'new_rate': round(mean('new'), 3), 'old_rate': round(mean('old'), 3), 'gain_low95': round(low, 3),
+            'new_rate': round(mean_new, 3), 'old_rate': round(mean_old, 3), 'gain_low95': round(low, 3),
             'opponents': len(used), 'skipped': len(skip), 'games_each': n * len(used),
             'errors': errors,
-            'per_opponent': {name(o): [round(rate['new'][o], 2), round(rate['old'][o], 2)] for o in used}}
+            'per_opponent': {os.path.basename(o): [round(rate['new'][o], 2), round(rate['old'][o], 2)] for o in used}}
 
 
 # ---------------------------------------------------------------- deploy
