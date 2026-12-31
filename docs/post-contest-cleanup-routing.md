@@ -45,16 +45,27 @@ Live SECRET? (VPN .conf · .pem/.key · API token · password · session cookie)
      → NEVER in any git repo — history is permanent; rotation is the only fix, and a
        private repo can later be shared, cloned, or made public. Local only.
        If one was ever committed, rotate it.
+       ** Classify by FORMAT + EXPIRY, not by keyword. ** "live" is the operative word:
+       an EXPIRED token, a torn-down instance's SECRET_KEY, or a salted password HASH
+       (bcrypt/argon2/bcrypt-sha256) is not a live secret. Don't let the string "token"
+       or "secret" in challenge answer text trip a keyword filter (false positive); and
+       don't wave through a plaintext API token just because it sits next to hashes.
+       Verify: is the value plaintext or a hash? has the token's expiry passed? is the
+       instance it authenticates still up?  See scripts/win-safe-rmtree.ps1 note below.
 
 Raw EVIDENCE / heavy originals? (.E01 · memory dump · carved artifacts · full archive)
      → sec-events, but NOT git-tracked (size). Attach as a Release asset (zip + SHA-256)
        or via Git LFS; keep working copies in the local evidence store with provenance
        in INVENTORY. (This is the EOF full-archive pattern.)
 
-PII? (real emails · rosters · a DB dump with personal data)
-     → never in a PUBLIC repo. MAY live in PRIVATE sec-events if it is the team's own,
-       already-shared, and carries NO secrets. A raw dump mixing PII with tokens/hashes
-       (e.g. a CTFd SQL dump) stays local. Others' PII: minimize, local only.
+PII? (real emails · rosters · a DB dump with personal data)  — and NO live secret
+     → never in a PUBLIC repo. Prefer a **private-repo Release asset over a git commit**:
+       a Release asset is deletable and never enters permanent git history, which is
+       exactly what you want for PII you may later need to purge. Use sec-events (private)
+       when it is the team's own event data. Label the Release "private-repo only, do not
+       publish". A raw DB dump (e.g. a CTFd SQL dump) is fine here ONCE the secret-scan
+       confirms no live secret — expired tokens + salted hashes do not bar it. If a LIVE
+       secret is actually present, it stays local until stripped. Others' PII: minimize.
 
 Everything else — authored analysis, writeups, answers, notes
      → sec-events git tree   events/<date>_<name>/   (or dfir-labs/ for lab analysis)
@@ -104,10 +115,11 @@ One solve commonly appears on **several rows** — archive the instance, teach t
 | A reverse-engineering cheatsheet distilled from a solve | `sec-range-kit` `docs/` | Reusable method |
 | "How to approach AD DFIR" lesson | `sec-compendium` | Teaching |
 | An exam/study module built from a challenge | `sec-compendium` | Teaching |
-| VPN `.conf`, `.pem`/`.key`, live API token, password | NEVER in any repo (local only) | Live secret — git history is permanent |
+| VPN `.conf`, `.pem`/`.key`, **live** API token, plaintext password | NEVER in any repo (local only) | Live secret — git history is permanent |
 | `.E01` / memory image / carved artifacts / full archive | `sec-events` as a Release asset or LFS (+ local working copy) | Heavy evidence — in the event, not git-tracked |
-| DB dump mixing real emails + tokens (e.g. CTFd SQL) | Local only | PII + secrets together |
-| Team's own roster / PII, no secrets | PRIVATE `sec-events` (git ok) | Private, team's own, already shared |
+| CTFd/DB dump — PII + **expired** token + salted hashes, no live secret | PRIVATE `sec-events` **Release asset** (not a git commit) | No live secret; Release is deletable & stays out of git history |
+| CTFd/DB dump that really does hold a **live** secret | Local only, until the live secret is stripped | A live credential bars it; expiry/hash do not |
+| Team's own roster / PII, no secrets | PRIVATE `sec-events` (git ok, or Release if you may need to purge it) | Private, team's own, already shared |
 
 ## 2. The procedure (run in order)
 
@@ -129,9 +141,12 @@ source-of-truth file and the platform solved-state — not a surface file count.
 Collect the **authored** material (writeups, analysis, answer tables, notes) and
 commit it to `sec-events` (`events/<date>_<name>/` or `dfir-labs/`).
 
-- **Secret-scan first.** Exclude VPN configs, `.pem`/`.key`, API tokens, and any
-  dump holding real credentials or PII (e.g. a CTFd DB dump with real emails →
-  stays local, never committed anywhere).
+- **Secret-scan first — classify, don't keyword-match.** Exclude VPN configs,
+  `.pem`/`.key`, and any **live** credential. Read the value, not just the field name:
+  a token's expiry may have passed, a password may be a salted hash, a "secret"/"token"
+  hit may be challenge answer text. A PII dump with **no live secret** is not barred from
+  a *private* repo — see §1 (prefer a deletable Release asset over a git commit for PII).
+  When you must vet a value, classify its format/expiry **without printing the value**.
 - Exclude third-party code, raw evidence, carved trees, and platform API snapshots.
 - Use the repo's conventional-commit format and push.
 
@@ -143,7 +158,9 @@ Do this when originals may not be re-downloadable later.
 
 ### Step 3 — Reclaim local space
 
-Delete only after Steps 1–2 are **verified on origin**:
+Delete only after Steps 1–2 are **verified on origin**. For a Release asset, "verified"
+means **download it back and re-check its SHA-256** — a size match is not enough; then
+re-hash the local copy and only delete it when the two hashes agree.
 
 - **Junk** (incomplete `.part` downloads, scratch extracts) → delete.
 - **Public re-downloadable bulk** (corpus images with source + hash in INVENTORY)
@@ -151,6 +168,14 @@ Delete only after Steps 1–2 are **verified on origin**:
 - **Keep** the maybe-irreplaceable raw (past-event images with no re-download path)
   as re-validation insurance, and tool/evidence snapshots the INVENTORY marks as kept.
 - Report the deletion manifest (paths + sizes) and confirm before executing.
+- **Windows long-path trap:** `Get-ChildItem -Recurse` (and a plain `Remove-Item
+  -Recurse`) silently skip paths over 260 chars — the delete leaves deep sub-trees
+  behind *and* a follow-up recursive count under-reports them, so you get a false "all
+  clear". Forensic trees (browser caches, Unity PackageCache, nested corpora) hit this
+  constantly. Delete with the robocopy mirror-empty trick + a `\\?\` `Remove-Item`, and
+  verify emptiness with `[IO.Directory]::EnumerateFiles('\\?\'+path, ...)`, which honours
+  long paths. `scripts/win-safe-rmtree.ps1` does both (dry-run by default; `-Execute` to
+  delete) and flags the naive-vs-safe count mismatch.
 
 ### Step 4 — Extract & teach the lessons (the payoff)
 
@@ -169,7 +194,8 @@ These are inspection questions, run per artifact / per large file. They cannot b
 fully automated, but they are a **fixed checklist**, not improvisation:
 
 - [ ] **Finished?** done / live-gated / genuinely unfinished (Step 0).
-- [ ] **Secret or PII?** → no repo; local only.
+- [ ] **Live secret?** (classify by format/expiry, not keyword) → no repo; local only.
+- [ ] **PII, but no live secret?** → private repo only; prefer a deletable Release asset.
 - [ ] **Re-downloadable?** public corpus with recorded source+hash → safe to reclaim.
 - [ ] **What's the lesson?** Every challenge yields one — extract it; route the method
       to `sec-range-kit`, the course/exam to `sec-compendium`. This is mandatory, not
@@ -183,10 +209,12 @@ fully automated, but they are a **fixed checklist**, not improvisation:
 - **`sec-range-kit` and `sec-compendium` are public** — never commit VM passwords,
   tokens, API keys, competition secrets, PII, or raw evidence. Respect any
   write-up embargo date before publishing.
-- **`sec-events` is private** — the event-record home. Live secrets never go in (even
-  here — history is permanent); a raw dump mixing PII with tokens/hashes stays local.
-  The team's own, already-shared PII with no secrets is acceptable in this private repo.
-  Heavy raw evidence attaches as a **Release asset / LFS**, not as a git-tracked file.
+- **`sec-events` is private** — the event-record home. **Live** secrets never go in (even
+  here — history is permanent); classify by format/expiry (an expired token or a salted
+  hash is not a live secret). The team's own PII with no live secret is acceptable here —
+  prefer a **Release asset over a git commit** for PII you may later need to purge (the
+  asset is deletable; history is not). Heavy raw evidence attaches as a **Release asset /
+  LFS**, not as a git-tracked file.
 - **Preserve → verify on origin → only then reclaim.**
 - Reference heavy evidence from kit docs via a `[LabData] <path>` convention
   relative to `SECURITY_LAB_DATA_ROOT`; never hardcode machine-specific absolute paths.
