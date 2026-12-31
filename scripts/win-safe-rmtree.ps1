@@ -12,9 +12,12 @@
     "all clear". Forensic evidence trees (Safari/Chrome cache dirs, Unity
     PackageCache, nested CTF corpora) routinely blow past 260 chars.
 
-    This helper deletes with the robocopy mirror-empty trick + a \\?\ long-path
-    Remove-Item, then VERIFIES emptiness via [IO.Directory]::EnumerateFiles over
-    the \\?\ prefix (which honours long paths regardless of registry settings).
+    This helper walks the tree over the \\?\ prefix (which honours long paths
+    regardless of registry settings) and deletes what it listed.
+
+    A junction or symbolic link is removed as a link and NEVER followed: what it
+    points to is outside the tree and stays. When any folder cannot be listed,
+    nothing at all is deleted.
 
 .PARAMETER Path
     Directory tree to remove.
@@ -43,16 +46,39 @@ param(
     [switch] $Execute
 )
 
-function Get-TreeFileCount {
-    # Long-path-safe recursive file count. \\?\ makes EnumerateFiles honour
-    # >260-char paths even when Get-ChildItem would quietly skip them.
-    param([string] $Dir)
-    $lp = '\\?\' + (Resolve-Path -LiteralPath $Dir).Path
-    try {
-        return @([System.IO.Directory]::EnumerateFiles($lp, '*', [System.IO.SearchOption]::AllDirectories)).Count
-    } catch {
-        return "ERR: $($_.Exception.Message)"
+function Get-LongPath([string] $Dir) {
+    if ($Dir.StartsWith('\\?\')) { return $Dir }
+    if ($Dir.StartsWith('\\')) { return '\\?\UNC\' + $Dir.Substring(2) }
+    return '\\?\' + $Dir
+}
+
+function Test-Link($Entry) {
+    return [bool]($Entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint)
+}
+
+# Everything under $Top without following a link. Throws when a folder cannot be listed.
+# Folders come out parents first, so deleting them in reverse order meets no child.
+function Get-Tree([System.IO.DirectoryInfo] $Top) {
+    $files = New-Object System.Collections.Generic.List[System.IO.FileSystemInfo]
+    $folders = New-Object System.Collections.Generic.List[System.IO.FileSystemInfo]
+    $queue = New-Object System.Collections.Generic.Queue[System.IO.DirectoryInfo]
+    $queue.Enqueue($Top)
+    while ($queue.Count) {
+        $folder = $queue.Dequeue()
+        $folders.Add($folder)
+        if (Test-Link $folder) { continue }
+        foreach ($entry in $folder.GetFileSystemInfos()) {
+            if ($entry -is [System.IO.DirectoryInfo]) { $queue.Enqueue($entry) } else { $files.Add($entry) }
+        }
     }
+    return [pscustomobject]@{ Files = $files; Folders = $folders }
+}
+
+function Remove-Entry($Entry) {
+    if (-not (Test-Link $Entry)) {
+        $Entry.Attributes = $Entry.Attributes -band (-bnot [System.IO.FileAttributes]::ReadOnly)
+    }
+    $Entry.Delete()  # on a folder this is not recursive: a junction goes, its target stays
 }
 
 if (-not (Test-Path -LiteralPath $Path)) {
@@ -60,13 +86,22 @@ if (-not (Test-Path -LiteralPath $Path)) {
     return
 }
 
-$full  = (Resolve-Path -LiteralPath $Path).Path
-$naive = @(Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue).Count
-$safe  = Get-TreeFileCount -Dir $full
-
+$full = (Resolve-Path -LiteralPath $Path).ProviderPath
 Write-Output "Target : $full"
+try {
+    $tree = Get-Tree (New-Object System.IO.DirectoryInfo (Get-LongPath $full))
+} catch {
+    Write-Output "CANNOT LIST the whole tree, nothing deleted: $($_.Exception.Message)"
+    exit 1
+}
+$safe = $tree.Files.Count
+# Only for the warning below; a link at the top would make this count files outside the tree.
+$naive = 0
+if (-not (Test-Link (Get-Item -LiteralPath $full -Force))) {
+    $naive = @(Get-ChildItem -LiteralPath $full -Recurse -File -Force -ErrorAction SilentlyContinue).Count
+}
 Write-Output "Files  : naive Get-ChildItem = $naive   |   long-path-safe = $safe"
-if ($naive -ne $safe) {
+if ($naive -lt $safe) {
     Write-Output "  !! MISMATCH: the naive count is UNDER-reporting >260-char paths. Trust the safe count."
 }
 
@@ -75,19 +110,14 @@ if (-not $Execute) {
     return
 }
 
-# Delete via robocopy mirror-empty (handles long paths), then \\?\ Remove-Item.
-$empty = Join-Path $env:TEMP ('empty_' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $empty -Force | Out-Null
-try {
-    robocopy $empty $full /MIR /NFL /NDL /NJH /NJS /NP /R:1 /W:1 | Out-Null  # robocopy exit 1-7 are success codes
-    Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction SilentlyContinue
-} finally {
-    Remove-Item -LiteralPath $empty -Recurse -Force -ErrorAction SilentlyContinue
+$entries = @($tree.Files)
+for ($i = $tree.Folders.Count - 1; $i -ge 0; $i--) { $entries += $tree.Folders[$i] }
+foreach ($entry in $entries) {
+    try { Remove-Entry $entry } catch { Write-Output "  cannot delete $($entry.FullName): $($_.Exception.Message)" }
 }
 
 if (Test-Path -LiteralPath $full) {
-    $left = Get-TreeFileCount -Dir $full
-    Write-Output "STILL EXISTS: $full (long-path-safe files left = $left)"
-} else {
-    Write-Output "REMOVED + verified gone: $full"
+    Write-Output "STILL EXISTS: $full"
+    exit 1
 }
+Write-Output "REMOVED + verified gone: $full"
