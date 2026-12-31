@@ -107,7 +107,8 @@ def finished(table, fields):
 
 def record(cfg, fields, row, wins):
     """Append one result and report what is worth seeing."""
-    with open(os.path.join(cfg["out_dir"], "results.csv"), "a", newline="", encoding="utf-8") as handle:
+    table = os.path.join(cfg["out_dir"], "results.csv")
+    with open(table, "a", newline="", encoding="utf-8") as handle:  # NOSONAR  # skipcq: PTC-W6004
         csv.DictWriter(handle, fields).writerow(row)
     if row["win"]:
         wins.append(row["name"])

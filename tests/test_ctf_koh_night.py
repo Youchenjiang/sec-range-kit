@@ -80,7 +80,7 @@ class FilesTests(unittest.TestCase):
                 re.compile(pattern)
 
     def test_night_script_is_ascii(self):
-        (KOH / "night.ps1").read_bytes().decode("ascii")
+        self.assertTrue((KOH / "night.ps1").read_bytes().isascii())
 
     @unittest.skipUnless(HAVE_PWSH, "pwsh is required to parse scripts")
     def test_night_script_parses(self):
@@ -123,7 +123,8 @@ class FilesTests(unittest.TestCase):
 
 @unittest.skipUnless(POSIX, "needs fcntl")
 class WatchTests(unittest.TestCase):
-    def run_feed(self, src, steps):
+    @staticmethod
+    def run_feed(src, steps):
         st, out = K.new_state(), []
         for i, step in enumerate(steps):
             def fetch(_, step=step):
@@ -175,11 +176,11 @@ class WatchTests(unittest.TestCase):
                 seen[self.path] = self.headers.get("Authorization")
                 self.send_response(302 if self.path == "/start" else 200)
                 if self.path == "/start":
-                    self.send_header("Location", "http://127.0.0.1:%d/other" % other.server_port)
+                    self.send_header("Location", f"http://127.0.0.1:{other.server_port}/other")
                 self.end_headers()
 
             def log_message(self, *args):
-                pass
+                """Keep the server quiet."""
 
         first, other = (http.server.HTTPServer(("127.0.0.1", 0), Handler) for _ in range(2))
         for server in (first, other):
@@ -188,7 +189,7 @@ class WatchTests(unittest.TestCase):
             self.addCleanup(server.shutdown)
         os.environ["KOH_TEST_AUTH"] = "Token t"
         self.addCleanup(os.environ.pop, "KOH_TEST_AUTH")
-        K.fetch({"kind": "http", "url": "http://127.0.0.1:%d/start" % first.server_port,
+        K.fetch({"kind": "http", "url": f"http://127.0.0.1:{first.server_port}/start",
                  "headers_from_env": {"Authorization": "KOH_TEST_AUTH"}}, ".")
         self.assertEqual(seen, {"/start": "Token t", "/other": None})
 
@@ -199,7 +200,7 @@ class WatchTests(unittest.TestCase):
             with zipfile.ZipFile(zipped, "w") as z:
                 z.writestr("engine", "new")
             (Path(d) / "engine").write_text("old", encoding="utf-8")
-            copy = "import shutil,sys; shutil.copy(%r, sys.argv[1] + '/engine.zip')" % str(zipped)
+            copy = f"import shutil,sys; shutil.copy({str(zipped)!r}, sys.argv[1] + '/engine.zip')"
             auto = {"fetch_cmd": [sys.executable, "-c", copy, "{out}"], "fetch_tries": 1}
             ctx = types.SimpleNamespace(cfg={"auto": auto}, base=d, read=lambda: {},
                                         engine=lambda _: os.path.join(d, "engine"))
@@ -275,7 +276,7 @@ class CliTests(unittest.TestCase):
         self.w("engine", ENGINE)
         os.chmod(self.d + "/engine", stat.S_IRWXU)
         for i in range(10):
-            self.w("pool%d" % i, str(10 * i + 5))
+            self.w(f"pool{i}", str(10 * i + 5))
         for name, value in (("old.bot", "30"), ("new.bot", "80"), ("same.bot", "31"), ("crash.bot", "bad")):
             self.w(name, value)
         self.w("rules", "v1")
@@ -320,7 +321,7 @@ class CliTests(unittest.TestCase):
 
     def test_gate_without_signal(self):
         for i in range(10):
-            self.w("pool%d" % i, str(1000 + i))
+            self.w(f"pool{i}", str(1000 + i))
         r = self.go("gate", "new.bot", "old.bot")
         self.assertEqual(r.returncode, 1)
         self.assertIn("NO-SIGNAL", r.stdout)
@@ -383,7 +384,7 @@ class CliTests(unittest.TestCase):
     @unittest.skipUnless(SANDBOX, "needs a working bwrap")
     def test_check_tries_the_ai_inside_the_sandbox(self):
         self.w("secret", "s")
-        probe = "import os, sys; sys.exit(os.path.exists(%r))" % (self.d + "/secret")
+        probe = f"import os, sys; sys.exit(os.path.exists({self.d + '/secret'!r}))"
         self.reconf(auto={"agent_cmd": ["true"], "agent_check_cmd": [sys.executable, "-I", "-c", probe]})
         self.assertIn("ok   AI command", self.go("check").stdout)
 
@@ -407,8 +408,7 @@ class AutoTests(CliTests):
         return self.run_tool("auto_night.py")
 
     def auto(self, agent, **changes):
-        fetch = ('import os; [open("engine_v%%d" %% i, "w").write(%r + "#v%%d\\n" %% i) for i in (1, 2, 9, 10)]'
-                 % ENGINE)
+        fetch = f'import os; [open(f"engine_v{{i}}", "w").write({ENGINE!r} + f"#v{{i}}\\n") for i in (1, 2, 9, 10)]'
         self.w("fetch.py", fetch)
         os.makedirs(self.d + "/kit", exist_ok=True)
         self.w("kit/agent.py", agent)
@@ -463,7 +463,7 @@ class AutoTests(CliTests):
         self.assertEqual(self.uploads(), 1, r.stdout + r.stderr)
         self.assertTrue(os.path.islink(self.d + "/state/dev/link"))
         for i in range(3):  # next time it finds nothing better: silence
-            self.w("pooly%d" % i, "5")
+            self.w(f"pooly{i}", "5")
         self.go("tick")
         self.night()
         st = self.state()
@@ -486,9 +486,9 @@ class AutoTests(CliTests):
             r = self.auto('import os, subprocess\n'
                           'for m in ("/mnt", os.path.expanduser("~"), "/tmp"):\n'
                           '    subprocess.run(["umount", "-l", m], capture_output=True)\n'
-                          'bad = [p for p in (%r, "/mnt/c/Windows", os.path.expanduser("~/koh-canary"))\n'
+                          f'bad = [p for p in ({self.d + "/secret"!r}, "/mnt/c/Windows", os.path.expanduser("~/koh-canary"))\n'
                           '       if os.path.exists(p)] + [k for k in os.environ if "TOKEN" in k]\n'
-                          'open("candidate.bot", "w").write("1" if bad else "80")\n' % (self.d + "/secret"))
+                          'open("candidate.bot", "w").write("1" if bad else "80")\n')
         finally:
             del os.environ["CTFD_TOKEN"]
             os.remove(canary)
