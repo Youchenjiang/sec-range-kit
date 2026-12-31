@@ -16,15 +16,19 @@ TEMPLATE = ROOT / "rangekit" / "ctf" / "templates" / "writeup"
 HAS_MARKDOWN = importlib.util.find_spec("markdown_it") is not None
 
 
-class FolderCase(unittest.TestCase):
+def make_folder(case: unittest.TestCase) -> Path:
+    """An empty write-up folder that is removed with its parent after the test."""
+    temp = tempfile.TemporaryDirectory()
+    case.addCleanup(temp.cleanup)
+    folder = Path(temp.name) / "doc"
+    folder.mkdir()
+    return folder
+
+
+class PartsTests(unittest.TestCase):
     def setUp(self) -> None:
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        self.folder = Path(temp.name) / "doc"
-        self.folder.mkdir()
+        self.folder = make_folder(self)
 
-
-class PartsTests(FolderCase):
     def test_chain_numbers_and_escapes_the_steps(self) -> None:
         drawn = writeup_pdf.chain("one | <script>\ntwo | b\nthree | c\nfour | d\n")
         self.assertEqual(4, drawn.count('class="step'))
@@ -53,7 +57,10 @@ class PartsTests(FolderCase):
 
 
 @unittest.skipUnless(HAS_MARKDOWN, "needs markdown-it-py")
-class BuildTests(FolderCase):
+class BuildTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.folder = make_folder(self)
+
     def page(self, text: str) -> str:
         (self.folder / "x.md").write_text(text, encoding="utf-8")
         config = {"title": "T", "sections": [{"title": "S", "items": [{"title": "X", "file": "x.md"}]}]}
