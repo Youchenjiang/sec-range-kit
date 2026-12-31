@@ -23,6 +23,7 @@ Sec\
 ├── CLAUDE.md           the layout and rules, for Claude Code
 ├── tools\ctfd.py       read-only CTFd helper (list, show, fetch attachments, solves; cannot submit; token in your own ctfd.env)
 ├── sage.ps1            .\sage.ps1 solve.sage  ->  SageMath in Docker, on the current folder
+├── tools\koh-night\    King of the Hill night watch: rule changes, AI-rewritten bots, silent at night (its own README)
 ├── .claude\skills\     the ctf-* skills, loaded by Claude Code started in Sec\
 ├── cheatsheets\        every sheet, starting with 00-triage.md
 ├── reverse\ web\ pwn\ crypto\ misc\ forensic\ scenario\
@@ -63,6 +64,9 @@ The repository's own `skills/` folder is not loaded by Claude Code automatically
 | Remote hangs, drops or is out of reach from WSL | [cheatsheets/remote.md](cheatsheets/remote.md), relay: [helpers/tcp_relay.ps1](helpers/tcp_relay.ps1) |
 | Category sheets | [reverse](cheatsheets/reverse.md), [pwn](cheatsheets/pwn.md), [crypto](cheatsheets/crypto.md), [web](cheatsheets/web.md), [forensic](cheatsheets/forensic.md), [misc](cheatsheets/misc.md) |
 | Single sign-on, roles, wallet or shop challenges | [cheatsheets/web-identity.md](cheatsheets/web-identity.md) |
+| Bots or line-ups ranked over many rounds | [cheatsheets/king-of-the-hill.md](cheatsheets/king-of-the-hill.md) |
+| Pwn with a restricted read/write: gate table, heap leak, FSOP | [cheatsheets/pwn-restricted-primitives.md](cheatsheets/pwn-restricted-primitives.md) |
+| Rules change while everyone sleeps | [workspace/tools/koh-night/](workspace/tools/koh-night/README.md) |
 | pwntools exploit skeleton (local / GDB / REMOTE) | [templates/pwn_exploit.py](templates/pwn_exploit.py) |
 | Run Lua 5.1 bytecode, permuted opcodes included (stdlib only) | [helpers/lua51vm.py](helpers/lua51vm.py) |
 | RSA, XOR, CRT and root helpers (stdlib only, self-test) | [templates/crypto_helpers.py](templates/crypto_helpers.py) |
@@ -71,6 +75,7 @@ The repository's own `skills/` folder is not loaded by Claude Code automatically
 | Flask / Starlette session cookie key check (offline) | [helpers/session_key.py](helpers/session_key.py) |
 | Run `jwt_tool` on Python 3.14 and later | [helpers/jwt_tool_py314.py](helpers/jwt_tool_py314.py) |
 | Leak-free kernel privesc from a controlled call: find store-what-where / COP dispatcher / stack-pivot gadgets sourced from a controlled buffer (static scan of `objdump -d -M intel`) | [helpers/rdi_gadget_scan.py](helpers/rdi_gadget_scan.py) |
+| Resumable parallel parameter sweep against a local simulator or server (stdlib only, self-test) | [templates/sweep.py](templates/sweep.py) |
 
 With Claude Code, the `ctf-*` skills in `skills/` cover each category's techniques; point it at the
 challenge folder and ask for a script that prints the flag, then run and check it yourself.

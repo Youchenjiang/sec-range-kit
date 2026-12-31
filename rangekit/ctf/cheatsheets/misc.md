@@ -77,6 +77,8 @@ while True:                          # e.g. answer 100 maths questions
 ## OSINT-flavoured
 
 - Reverse image search (Google Lens, Yandex), EXIF GPS (`exiftool -n -GPS* x.jpg`), Wayback Machine, username search across sites.
+- Geolocation: with no EXIF GPS, read the text in the picture first (venue names, form footers, notices); it can name the place without any image search.
+- Coordinate flags cut to N decimals: compute both the rounded and the truncated value, do not assume rounding (truncation was the accepted one the one time this was tested). Compare two or three public map sources for the pin.
 
 ## Archives
 

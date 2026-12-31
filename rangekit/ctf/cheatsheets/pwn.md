@@ -52,6 +52,7 @@ one_gadget ./libc.so.6
 
 - Unknown libc from a leak: libc.rip (online) with two leaked symbol offsets.
 - Heap challenges: identify the glibc version first (tcache since 2.26, safe-linking since 2.32).
+- A read/write with conditions (script engine or JIT bug, no hooks, Full RELRO): [pwn-restricted-primitives.md](pwn-restricted-primitives.md).
 
 ## Launch-gated remote (PoW + token + exploit upload over nc)
 

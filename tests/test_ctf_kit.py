@@ -1,8 +1,11 @@
 """The CTF kit's scripts parse, its helpers work and its README links resolve."""
+import json
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -30,6 +33,31 @@ class CtfKitTests(unittest.TestCase):
                              capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(0, res.returncode, res.stdout + res.stderr)
         self.assertIn("self-test OK", res.stdout)
+
+    def test_sweep_self_test(self) -> None:
+        res = subprocess.run([sys.executable, str(CTF / "templates" / "sweep.py"), "--self-test"],
+                             capture_output=True, text=True, timeout=120, check=False)
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        self.assertIn("self-test OK", res.stdout)
+
+    def test_sweep_timeout_stops_what_the_command_started(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            mark = Path(folder) / "still-running"
+            child = Path(folder) / "child.py"
+            child.write_text(f"import time\ntime.sleep(4)\nopen({str(mark)!r}, 'w').close()\n", encoding="utf-8")
+            config = Path(folder) / "c.json"
+            config.write_text(json.dumps({"command": f'"{sys.executable}" "{child}"', "grid": {"a": [1]},
+                                          "timeout": 1, "out_dir": str(Path(folder) / "out")}), encoding="utf-8")
+            subprocess.run([sys.executable, str(CTF / "templates" / "sweep.py"), str(config)],
+                           capture_output=True, text=True, timeout=60, check=False)
+            time.sleep(5)
+            self.assertFalse(mark.exists())
+
+    def test_sweep_help_is_not_read_as_a_file(self) -> None:
+        res = subprocess.run([sys.executable, str(CTF / "templates" / "sweep.py"), "--help"],
+                             capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(0, res.returncode, res.stdout + res.stderr)
+        self.assertIn("--self-test", res.stdout)
 
     @unittest.skipUnless(BASH, "bash is required")
     def test_setup_script_is_valid_bash(self) -> None:
