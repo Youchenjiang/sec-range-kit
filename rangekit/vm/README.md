@@ -22,6 +22,10 @@ Why a wrapper:
 - `runProgramInGuest` returns no stdout, so output is redirected to a guest file and copied back.
 - A timeout stops only the host-side `vmrun`; a leftover guest `cmd.exe` keeps the output file open and the next call reads stale output. Run `kill cmd.exe powershell.exe` and retry.
 
+## Opening suspicious links (`linklab/`)
+
+A VM without internet whose only way out is an allowlisting proxy on the host, with host firewall rules, an isolation check and a one-link-at-a-time browser launcher. See [`linklab/README.md`](linklab/README.md).
+
 ## Guest setup scripts (`setup/`)
 
 | Script | Purpose |

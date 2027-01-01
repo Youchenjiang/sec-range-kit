@@ -15,8 +15,9 @@
 | Situation | Entry point |
 |---|---|
 | Jeopardy CTF: prepare laptops, create the solving folder | [`rangekit/ctf/`](rangekit/ctf/README.md), then its [checklist](rangekit/ctf/CHECKLIST.zh-TW.md) |
-| Forensics: E01, AD1, triage bundles, auditd | [`rangekit/dfir/`](rangekit/dfir/README.md) |
+| Forensics: E01, AD1, triage bundles, auditd, suspicious mail | [`rangekit/dfir/`](rangekit/dfir/README.md) |
 | Drive a Windows analysis VM: set up, collect, run scenarios | [`rangekit/vm/`](rangekit/vm/README.md) |
+| Open a suspicious link in an isolated VM | [`rangekit/vm/linklab/`](rangekit/vm/linklab/README.md) |
 | Several people or agents on one case | [`rangekit/collab/`](rangekit/collab/README.md) |
 | Connect tools to an agent over MCP | [`rangekit/mcp/`](rangekit/mcp/README.md) |
 | Technique references for an agent | [`skills/`](skills/) |
