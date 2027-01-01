@@ -56,7 +56,8 @@ python -m rangekit.vm.linklab.console --vmx <file.vmx> type "text"   # keystroke
 ```
 
 - `vmrun` takes the guest password on its command line, where other programs on the host can see it: use a throw-away lab password only.
-- `open_mail` first ends every `firefox.exe` in the guest.
+- `open_mail` first ends every `firefox.exe` in the guest, so run one at a time per VM.
+- If the start fails or times out, `open_mail` ends the guest processes of that run. If it cannot, it says so: check the VM before going on.
 - Its proxy listing hides Mozilla and Microsoft background hosts (`--hide ""` shows all); `proxy.log` itself stays complete.
 - `console` needs a US keyboard layout in the guest. It types into whatever window has the focus: take a `shot` before and after.
 
