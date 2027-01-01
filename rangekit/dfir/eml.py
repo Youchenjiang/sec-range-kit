@@ -49,7 +49,6 @@ ZERO_WIDTH = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\U000e0000-\U000e007f]
 OPT_OUT = r"unsub|opt-?out"
 VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
 UNSEEN_TAGS = frozenset(("style", "script", "title"))
-STYLE_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
 # one class or id, optionally on a tag name; combinators would need a real selector engine
 SIMPLE_SELECTOR = re.compile(r"[a-z0-9]*([.#])([\w-]+)", re.IGNORECASE)
 MAX_MB = 50
@@ -62,7 +61,11 @@ def hides(style: str) -> bool:
 def hidden_selectors(css: str) -> set[str]:
     """``.class`` and ``#id`` names that a stylesheet rule hides."""
     found = set()
-    for selectors, body in STYLE_RULE.findall(re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)):
+    # split instead of regex: a hostile style sheet must not cost quadratic time
+    first, *commented = css.split("/*")
+    for rule in (first + "".join(part.partition("*/")[2] for part in commented)).split("}"):
+        head, _, body = rule.rpartition("{")
+        selectors = head.rpartition("{")[2]  # drops an enclosing @media
         if hides(body):
             matches = (SIMPLE_SELECTOR.fullmatch(item.strip()) for item in selectors.split(","))
             found.update(match.group(1) + match.group(2) for match in matches if match)

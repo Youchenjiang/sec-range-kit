@@ -134,6 +134,7 @@ class EmlTests(unittest.TestCase):
                               '<div class="b">three</div><span class="seen">four</span>')
         self.assertEqual(["one", "two"], page.hidden)
         self.assertEqual(["three", "four"], page.text)
+        self.assertEqual({".a", "#b"}, eml.hidden_selectors("@media x{.a{display:none}}#b{opacity:0}/* .c{"))
 
     def test_oversized_mails_are_skipped_out_loud(self) -> None:
         for command in (["report"], ["links", "--out", str(self.folder / "links.txt")]):

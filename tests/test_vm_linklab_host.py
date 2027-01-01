@@ -31,8 +31,9 @@ class ConsoleTests(unittest.TestCase):
 
     def test_an_unknown_character_sends_nothing(self) -> None:
         run = self.run_with()
+        guest = console.Console("lab.vmx", "vmcli")
         with self.assertRaises(ValueError):
-            console.Console("lab.vmx", "vmcli").send_text("ok\u00e9")
+            guest.send_text("ok\u00e9")
         run.assert_not_called()
 
     def test_a_failed_call_is_an_error(self) -> None:
@@ -100,8 +101,9 @@ class OpenMailTests(unittest.TestCase):
         self.assertNotIn(HTTP, text)
 
     def test_a_quote_cannot_reach_the_guest_command_line(self) -> None:
+        args = self.arguments("--guest-links", 'x" -Id 99 "')
         with self.assertRaises(ValueError):
-            open_mail.open_arguments(self.arguments("--guest-links", 'x" -Id 99 "'), "C:\\linklab\\run")
+            open_mail.open_arguments(args, "C:\\linklab\\run")
 
     def test_guest_credentials_are_required(self) -> None:
         with mock.patch.dict(open_mail.os.environ, {}, clear=True), contextlib.redirect_stderr(io.StringIO()):
