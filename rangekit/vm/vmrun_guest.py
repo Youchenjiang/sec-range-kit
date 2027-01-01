@@ -159,12 +159,17 @@ class Guest:
         return killed, failures
 
     def run(self, program, arguments="", interactive=False, local_timeout=None, check=True):
-        """在客體執行單一程式（不回傳 stdout，需自行重導）。"""
+        """在客體執行單一程式（不回傳 stdout，需自行重導）。
+
+        vmrun 會替每個參數各自加引號：字串以「一個」參數送出（cmd /c 可自行解析），
+        PowerShell、taskkill 這類程式需傳 list，一個參數一項。
+        """
         self._require_auth()
         args = ["runProgramInGuest", self.vmx]
         if interactive:
             args.append("-interactive")
-        args += [program, arguments]
+        args.append(program)
+        args += [arguments] if isinstance(arguments, str) else list(arguments)
         code, out, err = self._run(args, timeout=local_timeout)
         if code != 0 and check:
             raise VMError(f"runProgramInGuest 失敗 (exit {code}): {out} {err}")
