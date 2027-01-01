@@ -1,6 +1,8 @@
 # rangekit.vm.linklab
 
-Open a suspicious link in a VM that has no internet of its own. The guest can reach one thing: a proxy on the host that connects only to the host names you listed and logs every connection.\n\n**Limits:** https tunnels are not opened, so a program in the guest could ask a shared server for a site you did not list, and `proxy.log` shows connections only (requests are in the HAR). The isolation check samples a few addresses and ports.
+Open a suspicious link in a VM that has no internet of its own. The guest can reach one thing: a proxy on the host that connects only to the host names you listed and logs every connection.
+
+**Limits:** https tunnels are not opened, so a program in the guest could ask a shared server for a site you did not list, and `proxy.log` shows connections only (requests are in the HAR). The isolation check samples a few addresses and ports.
 
 **Status:** the proxy is tested on loopback only and the scripts are tested without a VM. `lock_host.ps1` and `verify_isolation.ps1` were generalised from a working VMware lab and have not been re-run on one since.
 

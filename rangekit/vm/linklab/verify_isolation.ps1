@@ -1,4 +1,4 @@
-# verify_isolation.ps1 - run INSIDE the VM before opening any link. Every line must say PASS.
+# verify_isolation.ps1 - run INSIDE the VM before opening any link. Do not go on unless every line says PASS.
 # allow_proxy must be running on the host.
 #
 #   .\verify_isolation.ps1 -ProxyHost <host-only IP> -Allowed <a harmless host of allowed.txt> -Lan "<gateway>,<device>"
@@ -39,6 +39,9 @@ $reply = Get-ProxyStatus "${Allowed}:443"
 Show ($reply -match ' 200 ') "proxy forwards an allowed host ($reply)"
 $reply = Get-ProxyStatus "${Denied}:443"
 Show ($reply -match ' 403 ') "proxy refuses any other host ($reply)"
+# a second adapter could lead somewhere that none of the probes below reaches
+$adapters = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })
+Show ($adapters.Count -eq 1) "exactly one network adapter is up ($($adapters.Name -join ', '))"
 $routes = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0', '::/0' -ErrorAction SilentlyContinue)
 Show (-not $routes) "no default route $(if ($routes) { 'VIA: ' + ($routes.NextHop -join ',') })"
 foreach ($t in @('1.1.1.1', 443), @('1.1.1.1', 53), @('8.8.8.8', 443)) {
@@ -53,4 +56,4 @@ foreach ($share in '\\tsclient\C', '\\vmware-host\Shared Folders') {
     Show (-not (Test-Path $share)) "no host folder shared: $share"
 }
 if ($bad) { "RESULT: $bad problem(s). Do NOT open the links."; exit 1 }
-'RESULT: isolated.'
+'RESULT: every tested path is closed. This is a sample, not a proof of isolation.'
