@@ -49,6 +49,24 @@ ZERO_WIDTH = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\U000e0000-\U000e007f]
 OPT_OUT = r"unsub|opt-?out"
 VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
 UNSEEN_TAGS = frozenset(("style", "script", "title"))
+STYLE_RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+# one class or id, optionally on a tag name; combinators would need a real selector engine
+SIMPLE_SELECTOR = re.compile(r"[a-z0-9]*([.#])([\w-]+)", re.IGNORECASE)
+MAX_MB = 50
+
+
+def hides(style: str) -> bool:
+    return bool(HIDDEN_STYLE.search(style.replace(" ", "").lower()))
+
+
+def hidden_selectors(css: str) -> set[str]:
+    """``.class`` and ``#id`` names that a stylesheet rule hides."""
+    found = set()
+    for selectors, body in STYLE_RULE.findall(re.sub(r"/\*.*?\*/", "", css, flags=re.DOTALL)):
+        if hides(body):
+            matches = (SIMPLE_SELECTOR.fullmatch(item.strip()) for item in selectors.split(","))
+            found.update(match.group(1) + match.group(2) for match in matches if match)
+    return found
 
 
 def clean(value: object, limit: int = 300) -> str:
@@ -97,6 +115,7 @@ class Page(HTMLParser):
         self.forms = 0
         self._open: list[tuple[str, bool]] = []
         self._anchor: tuple[str, list[str]] | None = None
+        self._hidden_names: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         values = {name: value or "" for name, value in attrs}
@@ -112,8 +131,9 @@ class Page(HTMLParser):
             if values.get("href"):
                 self._anchor = (values["href"].strip(), [])
         if tag not in VOID_TAGS:
-            style = values.get("style", "").replace(" ", "").lower()
-            self._open.append((tag, "hidden" in values or bool(HIDDEN_STYLE.search(style))))
+            names = {"." + name for name in values.get("class", "").split()} | {"#" + values.get("id", "")}
+            hidden = "hidden" in values or hides(values.get("style", "")) or bool(names & self._hidden_names)
+            self._open.append((tag, hidden))
 
     def handle_endtag(self, tag: str) -> None:
         if tag == "a":
@@ -124,6 +144,8 @@ class Page(HTMLParser):
                 break
 
     def handle_data(self, data: str) -> None:
+        if self._open and self._open[-1][0] == "style":
+            self._hidden_names |= hidden_selectors(data)
         if any(tag in UNSEEN_TAGS for tag, _ in self._open):
             return
         if self._anchor:
@@ -329,6 +351,15 @@ def mail_files(source: Path) -> list[Path]:
     return sorted(found, key=lambda p: p.relative_to(source).as_posix())
 
 
+def too_large(path: Path, max_mb: int) -> bool:
+    """A mail is held in memory several times over while parsed, so huge ones are left out, loudly."""
+    size = path.stat().st_size
+    if size <= max_mb * 1024 * 1024:
+        return False
+    print(f"SKIPPED {clean(path.name)}: {size} bytes is over --max-mb {max_mb}", file=sys.stderr)
+    return True
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="rangekit.dfir.eml", description="Offline .eml triage.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -337,11 +368,13 @@ def build_parser() -> argparse.ArgumentParser:
     triage.add_argument("--only", help="comma-separated mail numbers, as printed by a full report")
     triage.add_argument("--text", action="store_true", help="also print the visible text")
     triage.add_argument("--grep", help="regex to search in every decoded part")
+    triage.add_argument("--max-mb", type=int, default=MAX_MB, help="skip larger mails (default: %(default)s)")
     links = commands.add_parser("links", help="write one defanged link per mail, for the link lab")
     links.add_argument("source", help="one .eml file or a folder of them")
     links.add_argument("--out", required=True, help="output file; it holds recipient ids, keep it private")
     links.add_argument("--match", default="", help="only links matching this regex")
     links.add_argument("--skip", default=OPT_OUT, help="never take links matching this regex (default: opt-out)")
+    links.add_argument("--max-mb", type=int, default=MAX_MB, help="skip larger mails (default: %(default)s)")
     return parser
 
 
@@ -355,7 +388,7 @@ def run(args: argparse.Namespace) -> int:
         wanted = {int(item) for item in args.only.split(",")} if args.only else None
         needle = re.compile(args.grep.encode()) if args.grep else None
         for number, path in enumerate(mails):
-            if wanted is None or number in wanted:
+            if (wanted is None or number in wanted) and not too_large(path, args.max_mb):
                 print("=" * 100)
                 print(f"[{number:02}] {report(path, args.text, needle)}")
         return 0
@@ -367,7 +400,8 @@ def write_links(mails: list[Path], args: argparse.Namespace) -> int:
     if out.suffix.lower() == ".eml" or out in mails:
         raise ValueError(f"--out must not be a mail: {out}")
     match, skip = re.compile(args.match, re.IGNORECASE), re.compile(args.skip or r"(?!)", re.IGNORECASE)
-    found = [(number, first_link(path, match, skip)) for number, path in enumerate(mails)]
+    found = [(number, first_link(path, match, skip)) for number, path in enumerate(mails)
+             if not too_large(path, args.max_mb)]
     lines = [f"{number:02} {'hxxp' + url[4:].replace('.', '[.]')}" for number, url in found if url]
     out.write_text("".join(line + "\n" for line in lines), encoding="ascii")
     print(f"{len(lines)} of {len(mails)} mails have a link")

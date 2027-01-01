@@ -128,6 +128,20 @@ class EmlTests(unittest.TestCase):
         self.assertEqual(b"", eml.canonical_body(b" \r\n\r\n", relaxed=True))
         self.assertEqual(b"\r\n", eml.canonical_body(b"", relaxed=False))
 
+    def test_text_hidden_by_a_stylesheet(self) -> None:
+        css = "/* x { */ .gone, p#no { display : none } .a .b {display:none} .seen {color:red}"
+        page = eml.parse_html(f'<style>{css}</style><div class="x gone">one</div><p id="no">two</p>'
+                              '<div class="b">three</div><span class="seen">four</span>')
+        self.assertEqual(["one", "two"], page.hidden)
+        self.assertEqual(["three", "four"], page.text)
+
+    def test_oversized_mails_are_skipped_out_loud(self) -> None:
+        for command in (["report"], ["links", "--out", str(self.folder / "links.txt")]):
+            code, output = self.run_main(*command, str(self.mail), "--max-mb", "0")
+            self.assertEqual(0, code, output)
+            self.assertIn("SKIPPED a.eml", output)
+            self.assertNotIn("sha256", output)
+
     def test_report_selects_mails_and_reports_errors(self) -> None:
         (self.folder / "b.eml").write_bytes(b"Subject: second\r\n\r\nx\r\n")
         code, output = self.run_main("report", str(self.folder), "--only", "1")
