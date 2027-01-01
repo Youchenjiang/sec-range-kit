@@ -56,7 +56,7 @@ Mails are numbered by file name. The DKIM line checks the body hash only, not th
 .\rangekit\dfir\response\hunt_ioc.ps1 -Ioc <iocs.csv> -Path C:\Users -Out <hits.csv>
 ```
 
-`-System` adds the DNS cache, connections, autoruns, services, scheduled tasks and event logs. It has only had a run without administrator rights and without a matching indicator on live sources, so treat it as unverified. `review:*` rows are leads that matched no indicator.
+`-System` adds the DNS cache, connections, autoruns, services, scheduled tasks and event logs. It has only had a run without administrator rights and without a matching indicator on live sources, so treat it as unverified. `review:*` rows are leads that matched no indicator. An `INCOMPLETE SEARCH` warning lists what could not be read.\n\nThe mail report does not apply style sheets: text hidden by a CSS class is listed as normal text.
 
 ## Origin
 
