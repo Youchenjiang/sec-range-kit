@@ -40,6 +40,11 @@ COMMON_HEADERS = frozenset(
 URL = re.compile(r"https?://[^\s\"'<>)]+", re.IGNORECASE)
 SHOWN_HOST = re.compile(r"(?:https?://|(?=www\.))([\w.-]+)", re.IGNORECASE)
 HIDDEN_STYLE = re.compile(r"display:none|visibility:hidden|font-size:0(?![.\d])|opacity:0(?![.\d])")
+# a link text that is nothing but a host name, optionally with a path
+BARE_HOST = re.compile(r"((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[/?#]\S*)?", re.IGNORECASE)
+FILE_SUFFIXES = (".pdf", ".doc", ".docx", ".xls", ".xlsx", ".zip", ".png", ".jpg", ".jpeg", ".gif", ".htm",
+                 ".html", ".txt", ".exe")
+SCHEME = re.compile(r"([a-z][a-z0-9+.-]+):", re.IGNORECASE)
 ZERO_WIDTH = re.compile("[\u200b-\u200f\u2060-\u2064\ufeff\U000e0000-\U000e007f]")
 OPT_OUT = r"unsub|opt-?out"
 VOID_TAGS = frozenset("area base br col embed hr img input link meta source track wbr".split())
@@ -63,6 +68,10 @@ def defang(text: str) -> str:
 
 def defang_target(target: str) -> str:
     """Defang a link target of any scheme, including scheme-less and relative ones."""
+    scheme = SCHEME.match(target)
+    if scheme and scheme.group(1).lower() not in ("http", "https"):
+        # javascript:, data: and the like stay inert when copied
+        target = f"{scheme.group(1)}[:]{target[scheme.end():]}"
     return re.sub(r"^http", "hxxp", target, flags=re.IGNORECASE).replace(".", "[.]")
 
 
@@ -144,15 +153,26 @@ def parse_html(text: str) -> Page:
     return page
 
 
+def shown_host(text: str) -> str | None:
+    """The host a link text claims to open, if it names one."""
+    match = SHOWN_HOST.search(text)
+    if match:
+        return match.group(1).rstrip(".").lower()
+    bare = BARE_HOST.fullmatch(text.rstrip("."))
+    if bare and not bare.group(1).lower().endswith(FILE_SUFFIXES):
+        return bare.group(1).lower()
+    return None
+
+
 def mismatched_links(page: Page) -> list[tuple[str, str]]:
     """(host shown in the link text, real href target) where the two differ."""
     found = []
     for href, text in page.anchors:
-        match = SHOWN_HOST.search(text)
-        if not match:
-            continue
-        shown = match.group(1).rstrip(".").lower()
+        shown = shown_host(text)
         real = host_of(href) or ""
+        # a relative link names no host, so there is nothing to compare
+        if not shown or not (real or SCHEME.match(href)):
+            continue
         if shown.removeprefix("www.") != real.removeprefix("www."):
             found.append((shown, real or href))
     return found
@@ -243,11 +263,11 @@ def html_lines(page: Page, show_text: bool) -> list[str]:
 
 def part_lines(part: Message, body: bytes, show_text: bool, needle: re.Pattern[bytes] | None) -> list[str]:
     lines = [
-        f"  part {clean(part.get_content_type())} name={clean(decoded_header(part.get_filename() or '-'))} "
-        f"{len(body)} bytes sha256={hashlib.sha256(body).hexdigest()} magic={body[:8]!r}"
+        f"  part {clean(part.get_content_type())} name={defang(clean(decoded_header(part.get_filename() or '-')))} "
+        f"{len(body)} bytes sha256={hashlib.sha256(body).hexdigest()} magic={defang(repr(body[:8]))}"
     ]
     if needle:
-        lines += [f"    GREP {clean(match.group().decode('utf-8', 'replace'), 150)!r}"
+        lines += [f"    GREP {defang(clean(match.group().decode('utf-8', 'replace'), 150))!r}"
                   for match in needle.finditer(body)]
     if part.get_content_maintype() != "text":
         return lines
@@ -303,7 +323,9 @@ def mail_files(source: Path) -> list[Path]:
     if source.is_file():
         return [source]
     # plain Path order ignores case on Windows only; mail numbers must be the same on every system
-    found = (p for p in source.rglob("*") if p.is_file() and p.suffix.lower() == ".eml")
+    found = (p for p in source.rglob("*")
+             # a link inside the folder must not pull in a file from outside it
+             if p.is_file() and p.suffix.lower() == ".eml" and p.resolve().is_relative_to(source))
     return sorted(found, key=lambda p: p.relative_to(source).as_posix())
 
 
@@ -337,10 +359,17 @@ def run(args: argparse.Namespace) -> int:
                 print("=" * 100)
                 print(f"[{number:02}] {report(path, args.text, needle)}")
         return 0
+    return write_links(mails, args)
+
+
+def write_links(mails: list[Path], args: argparse.Namespace) -> int:
+    out = resolve_cli_path(args.out)
+    if out.suffix.lower() == ".eml" or out in mails:
+        raise ValueError(f"--out must not be a mail: {out}")
     match, skip = re.compile(args.match, re.IGNORECASE), re.compile(args.skip or r"(?!)", re.IGNORECASE)
     found = [(number, first_link(path, match, skip)) for number, path in enumerate(mails)]
     lines = [f"{number:02} {'hxxp' + url[4:].replace('.', '[.]')}" for number, url in found if url]
-    resolve_cli_path(args.out).write_text("".join(line + "\n" for line in lines), encoding="ascii")
+    out.write_text("".join(line + "\n" for line in lines), encoding="ascii")
     print(f"{len(lines)} of {len(mails)} mails have a link")
     return 0
 

@@ -104,6 +104,30 @@ class EmlTests(unittest.TestCase):
         (self.folder / "B.eml").write_bytes(b"x")
         self.assertEqual(["B.eml", "a.eml"], [p.name for p in eml.mail_files(self.folder)])
 
+    def test_other_schemes_grep_hits_and_file_names_stay_inert(self) -> None:
+        self.assertEqual("javascript[:]alert(1)", eml.defang_target("javascript:alert(1)"))
+        self.mail.write_bytes(f'Content-Type: text/plain; name="{HTTP}evil.test"\r\n\r\n{HTTP}evil.test/x\r\n'.encode())
+        text = eml.report(self.mail, needle=eml.re.compile(rb"\S*evil\S*"))
+        self.assertIn("GREP", text)
+        self.assertNotIn(HTTP, text)
+
+    def test_shown_hosts_bare_names_and_relative_links(self) -> None:
+        page = eml.parse_html(f'<a href="{HTTP}evil.test/">bank.test</a><a href="/login">bank.test</a>'
+                              f'<a href="{HTTP}evil.test/f">report.pdf</a><a href="{HTTP}bank.test/">Bank.test/pay</a>')
+        self.assertEqual([("bank.test", "evil.test")], eml.mismatched_links(page))
+
+    def test_links_never_overwrite_a_mail(self) -> None:
+        before = self.mail.read_bytes()
+        for out in (self.mail, self.folder / "new.eml"):
+            self.assertEqual(2, self.run_main("links", str(self.folder), "--out", str(out))[0])
+        self.assertEqual(before, self.mail.read_bytes())
+        self.assertFalse((self.folder / "new.eml").exists())
+
+    def test_relaxed_empty_body_is_empty(self) -> None:
+        # RFC 6376 3.4.4: unlike "simple", "relaxed" turns an empty body into no bytes at all
+        self.assertEqual(b"", eml.canonical_body(b" \r\n\r\n", relaxed=True))
+        self.assertEqual(b"\r\n", eml.canonical_body(b"", relaxed=False))
+
     def test_report_selects_mails_and_reports_errors(self) -> None:
         (self.folder / "b.eml").write_bytes(b"Subject: second\r\n\r\nx\r\n")
         code, output = self.run_main("report", str(self.folder), "--only", "1")
