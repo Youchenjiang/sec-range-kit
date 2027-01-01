@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import datetime
 import ipaddress
 import socket
@@ -22,11 +23,14 @@ import sys
 import urllib.parse
 from pathlib import Path
 
-from rangekit.common.safe_paths import UnsafePathError, resolve_cli_path
+from rangekit.common.safe_paths import resolve_cli_path
 
 PORTS = {80, 443}
 MAX_HEAD, MAX_BODY, IDLE = 64 * 1024, 1024 * 1024, 120
 HOP_HEADERS = ("host", "connection", "proxy-connection", "proxy-authorization", "keep-alive", "upgrade")
+# asyncio.TimeoutError is not an OSError before Python 3.11
+TIMEOUT = asyncio.TimeoutError
+BROKEN = (OSError, ValueError, TIMEOUT, asyncio.IncompleteReadError, asyncio.LimitOverrunError)
 
 
 def load_allowed(path: Path) -> set[str]:
@@ -73,13 +77,12 @@ class Proxy:
     @staticmethod
     async def pump(source: asyncio.StreamReader, target: asyncio.StreamWriter) -> int:
         total = 0
-        try:
+        # either side closing, or staying idle, ends the transfer
+        with contextlib.suppress(OSError, TIMEOUT):
             while data := await asyncio.wait_for(source.read(65536), IDLE):
                 total += len(data)
                 target.write(data)
                 await target.drain()
-        except (OSError, asyncio.TimeoutError):
-            pass  # either side closing ends the transfer
         return total
 
     @staticmethod
@@ -95,8 +98,7 @@ class Proxy:
             await self.serve(reader, writer)
         except OverflowError:
             await self.reply(writer, "413 Content Too Large")
-        except (OSError, ValueError, asyncio.TimeoutError, asyncio.IncompleteReadError,
-                asyncio.LimitOverrunError) as error:
+        except BROKEN as error:
             self.note("ERROR", type(error).__name__, error)
             await self.reply(writer, "502 Bad Gateway")
         finally:
@@ -164,7 +166,7 @@ def main(argv: list[str] | None = None) -> int:
             raise ValueError("--listen must be the host-only adapter, not every interface")
         allowed = load_allowed(resolve_cli_path(args.allowed))
         asyncio.run(serve_forever(args.listen, args.port, allowed, resolve_cli_path(args.log)))
-    except (OSError, ValueError, UnsafePathError) as error:
+    except (OSError, ValueError) as error:  # UnsafePathError is a ValueError
         print(f"error: {error}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
