@@ -30,12 +30,15 @@ class HuntIocTests(unittest.TestCase):
         self.assertEqual(0, failures, output)
 
     @staticmethod
-    def hunt(folder: Path, rows: list[tuple[str, str, str]]) -> tuple[int, list[dict[str, str]]]:
+    def hunt(folder: Path, rows: list[tuple[str, str, str]],
+             roots: list[Path] | None = None) -> tuple[int, list[dict[str, str]]]:
         iocs, out = folder / "iocs.csv", folder / "hits.csv"
         with iocs.open("w", newline="", encoding="ascii") as handle:
             csv.writer(handle).writerows([("type", "value", "note"), *rows])
-        command = [SHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", str(SCRIPT),
-                   "-Ioc", str(iocs), "-Path", str(folder), "-Out", str(out)]
+        # -Command, because -File cannot pass an array of roots
+        paths = ",".join(f"'{root}'" for root in roots or [folder])
+        command = [SHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
+                   f"$ErrorActionPreference='Stop'; & '{SCRIPT}' -Ioc '{iocs}' -Path {paths} -Out '{out}'"]
         # a PowerShell 7 module path breaks Windows PowerShell started as a grandchild
         env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
         result = subprocess.run(command, capture_output=True, timeout=120, check=False, env=env)
@@ -60,6 +63,15 @@ class HuntIocTests(unittest.TestCase):
             found = {(Path(hit["where"]).name, hit["note"]) for hit in hits}
             self.assertEqual({("mail.txt", "landing"), ("mail.txt", "server"), ("wide.bin", "sender"),
                               ("dropper.bin", "dropper")}, found)
+
+    @unittest.skipUnless(SHELL, "PowerShell is required")
+    def test_defanged_case_overlapping_roots_and_formulas(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name).resolve()
+            (folder / "a.txt").write_text("http:" + "//bad.example/x", encoding="ascii")
+            code, hits = self.hunt(folder, [("url", "HXXP://bad[.]example/x", "=1+1")], [folder, folder])
+            self.assertEqual(0, code)
+            self.assertEqual(["'=1+1"], [hit["note"] for hit in hits])
 
     @unittest.skipUnless(SHELL and os.name == "nt", "download marks are an NTFS stream")
     def test_finds_a_download_mark_on_a_renamed_file(self) -> None:

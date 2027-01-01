@@ -19,32 +19,34 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 $hash = @{}
+$limit = [TimeSpan]::FromSeconds(5)   # a pathological regex must not stall the whole search
+$failures = New-Object System.Collections.Generic.List[string]
 $rules = @(foreach ($i in (Import-Csv -LiteralPath $Ioc -ErrorAction Stop)) {
     $value = ([string]$i.value).Trim()
     if (-not $value) { continue }   # an empty pattern would match everything
     if ($i.type -eq 'sha256') { $hash[$value] = $i; continue }
-    if ($i.type -ne 'regex') { $value = $value.Replace('hxxp', 'http').Replace('[.]', '.') }
+    if ($i.type -ne 'regex') { $value = $value -replace 'hxxp', 'http' -replace '\[\.\]', '.' }
     $pattern = switch ($i.type) {
         'regex' { $value }
         'ip' { '(?<![\d.])' + [regex]::Escape($value) + '(?![\d.])' }
         default { [regex]::Escape($value) }
     }
-    [pscustomobject]@{ Ioc = $i; Rx = New-Object regex($pattern, 'IgnoreCase,Compiled') }
+    [pscustomobject]@{ Ioc = $i; Rx = New-Object regex($pattern, 'IgnoreCase,Compiled', $limit) }
 })
 if (-not $rules.Count -and -not $hash.Count) { throw "no indicators loaded from $Ioc" }
-$any = $null
-if ($rules.Count) {
-    $any = New-Object regex((($rules | ForEach-Object { '(?:' + $_.Rx.ToString() + ')' }) -join '|'), 'IgnoreCase,Compiled')
-}
 $hits = New-Object System.Collections.Generic.List[object]
 function Add-Hit($Source, $Where, $Type, $Value, $Note) {
     $hits.Add([pscustomobject]@{ source = $Source; where = $Where; type = $Type; value = $Value; note = $Note })
 }
+# returns $true when an indicator matched
 function Test-Text($Source, $Where, [string]$Text) {
-    if (-not $any -or -not $any.IsMatch($Text)) { return }
+    $found = $false
     foreach ($r in $rules) {
-        if ($r.Rx.IsMatch($Text)) { Add-Hit $Source $Where $r.Ioc.type $r.Ioc.value $r.Ioc.note }
+        try {
+            if ($r.Rx.IsMatch($Text)) { Add-Hit $Source $Where $r.Ioc.type $r.Ioc.value $r.Ioc.note; $found = $true }
+        } catch { $failures.Add("regex $($r.Ioc.value) timed out on $Where") }
     }
+    $found
 }
 
 $latin = [Text.Encoding]::GetEncoding(28591)
@@ -54,12 +56,16 @@ $skipped = 0
 # the indicator list and an earlier result would match themselves
 $self = @((Resolve-Path -LiteralPath $Ioc).Path, $PSCommandPath)
 if ($Out -and (Test-Path -LiteralPath $Out)) { $self += (Resolve-Path -LiteralPath $Out).Path }
-foreach ($f in (Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue)) {
-    if ($self -contains $f.FullName) { continue }
+$seen = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+$walk = @()
+$files = Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue -ErrorVariable walk
+foreach ($f in $files) {
+    # overlapping -Path roots must not report a file twice
+    if (($self -contains $f.FullName) -or -not $seen.Add($f.FullName)) { continue }
     # download mark first: it survives renaming and works for files of any size
     try {
         $mark = (Get-Content -LiteralPath $f.FullName -Stream Zone.Identifier -ErrorAction Stop) -join "`n"
-        Test-Text 'download-mark' $f.FullName $mark
+        $null = Test-Text 'download-mark' $f.FullName $mark
     } catch { Write-Verbose "no download mark: $($f.FullName)" }
     if ($f.Length -gt $MaxMB * 1MB) { $skipped++; continue }
     try {
@@ -75,29 +81,43 @@ foreach ($f in (Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAct
     $digest = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace('-', '')
     if ($hash.ContainsKey($digest)) { Add-Hit 'file-hash' $f.FullName 'sha256' $digest $hash[$digest].note }
     $text = $latin.GetString($bytes)
-    Test-Text 'file-content' $f.FullName $text
-    if ($text.IndexOf([char]0) -ge 0) { Test-Text 'file-content-utf16' $f.FullName ($text.Replace([string][char]0, '')) }
+    $null = Test-Text 'file-content' $f.FullName $text
+    if ($text.IndexOf([char]0) -ge 0) {
+        $null = Test-Text 'file-content-utf16' $f.FullName ($text.Replace([string][char]0, ''))
+    }
 }
+foreach ($e in $walk) { $failures.Add("not listed: $($e.TargetObject)") }
 
 if ($System) {
-    foreach ($x in (Get-DnsClientCache -ErrorAction SilentlyContinue)) { Test-Text 'dns-cache' $x.Entry ($x.Entry + ' ' + $x.Data) }
-    foreach ($x in (Get-NetTCPConnection -ErrorAction SilentlyContinue)) {
-        Test-Text 'connection' ('pid ' + $x.OwningProcess) ([string]$x.RemoteAddress)
+    $quiet = @{ ErrorAction = 'SilentlyContinue'; ErrorVariable = 'problem' }
+    function Read-Live($Name, [scriptblock]$Query) {
+        $problem = $null
+        . $Query   # dot-sourced, so that -ErrorVariable is set in this scope
+        if ($problem) { $failures.Add("${Name}: $($problem[0].Exception.Message)") }
     }
-    # review:* rows are leads without an indicator match: programs that start on their own from user-writable folders
+    foreach ($x in (Read-Live 'dns cache' { Get-DnsClientCache @quiet })) {
+        $null = Test-Text 'dns-cache' $x.Entry ($x.Entry + ' ' + $x.Data)
+    }
+    foreach ($x in (Read-Live 'connections' { Get-NetTCPConnection @quiet })) {
+        $null = Test-Text 'connection' ('pid ' + $x.OwningProcess) ([string]$x.RemoteAddress)
+    }
+    # review:* rows are leads that matched no indicator: programs that start on their own from user-writable folders
     $odd = '\\(AppData|Temp|ProgramData|Users\\Public|Downloads)\\'
-    foreach ($x in (Get-CimInstance Win32_StartupCommand -ErrorAction SilentlyContinue)) {
-        Test-Text 'autorun' $x.Name $x.Command
-        if ($x.Command -match $odd) { Add-Hit 'review:autorun' $x.Name 'path' $x.Command $x.Location }
+    foreach ($x in (Read-Live 'autoruns' { Get-CimInstance Win32_StartupCommand @quiet })) {
+        if (-not (Test-Text 'autorun' $x.Name $x.Command) -and $x.Command -match $odd) {
+            Add-Hit 'review:autorun' $x.Name 'path' $x.Command $x.Location
+        }
     }
-    foreach ($x in (Get-CimInstance Win32_Service -ErrorAction SilentlyContinue)) {
-        Test-Text 'service' $x.Name $x.PathName
-        if ($x.PathName -match $odd) { Add-Hit 'review:service' $x.Name 'path' $x.PathName $x.StartName }
+    foreach ($x in (Read-Live 'services' { Get-CimInstance Win32_Service @quiet })) {
+        if (-not (Test-Text 'service' $x.Name $x.PathName) -and $x.PathName -match $odd) {
+            Add-Hit 'review:service' $x.Name 'path' $x.PathName $x.StartName
+        }
     }
-    foreach ($x in (Get-ScheduledTask -ErrorAction SilentlyContinue)) {
+    foreach ($x in (Read-Live 'scheduled tasks' { Get-ScheduledTask @quiet })) {
         $command = ($x.Actions | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ; '
-        Test-Text 'task' $x.TaskName $command
-        if ($command -match $odd) { Add-Hit 'review:task' ($x.TaskPath + $x.TaskName) 'command' $command '' }
+        if (-not (Test-Text 'task' $x.TaskName $command) -and $command -match $odd) {
+            Add-Hit 'review:task' ($x.TaskPath + $x.TaskName) 'command' $command ''
+        }
     }
     # lateral movement leads: new service, new task, explicit credentials, log cleared
     $since = (Get-Date).AddDays(-$Days)
@@ -105,12 +125,34 @@ if ($System) {
         $q.StartTime = $since
         try {
             foreach ($e in (Get-WinEvent -FilterHashtable $q -MaxEvents 500 -ErrorAction Stop)) {
+                $when = $e.TimeCreated.ToString('s')
+                if (Test-Text 'event' "$when id $($e.Id)" $e.Message) { continue }
                 $lines = $e.Message -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 8
-                Add-Hit 'review:event' $e.TimeCreated.ToString('s') ([string]$e.Id) ($lines -join ' | ') ''
+                Add-Hit 'review:event' $when ([string]$e.Id) ($lines -join ' | ') ''
             }
-        } catch { Write-Warning ($q.LogName + ' log: ' + $_.Exception.Message) }
+        } catch {
+            # "no events" is a normal answer; anything else means the log was not searched
+            if ($_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*') {
+                $failures.Add("$($q.LogName) log: $($_.Exception.Message)")
+            }
+        }
+    }
+    $me = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+    if (-not $me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        $failures.Add('not elevated: the Security log and other users'' items may be missing')
     }
 }
 Write-Host ("files read: $count  skipped (too big or locked): $skipped  hits: " + $hits.Count)
-if ($Out) { $hits | Export-Csv -LiteralPath $Out -NoTypeInformation -Encoding UTF8 }
+if ($failures.Count) {
+    Write-Warning "INCOMPLETE SEARCH: $($failures.Count) problem(s); no hit does not mean clean"
+    $failures | Select-Object -First 20 | ForEach-Object { Write-Warning $_ }
+}
+if ($Out) {
+    # text from the examined machine must not become a spreadsheet formula
+    $hits | ForEach-Object {
+        $row = [ordered]@{}
+        foreach ($p in $_.PSObject.Properties) { $row[$p.Name] = ([string]$p.Value) -replace '^(?=[=+\-@\t\r])', "'" }
+        [pscustomobject]$row
+    } | Export-Csv -LiteralPath $Out -NoTypeInformation -Encoding UTF8
+}
 $hits
