@@ -96,7 +96,7 @@ class OpenMailTests(unittest.TestCase):
         opened = guest.runs[1][1]
         self.assertEqual(["-File", "C:\\linklab\\open_link.ps1", "-Id", "03", "-Links", "C:\\linklab\\links.txt",
                           "-ProxyHost", "proxy.test"], opened[3:11])
-        self.assertRegex(opened[-1], r"^C:\\linklab\\\d{8}-\d{6}$")
+        self.assertRegex(opened[-1], r"^C:\\linklab\\\d{8}-\d{6}-\d{6}$")
         self.assertRegex(guest.gets[-1], r"\\ev03\\har\\x_Archive \[1\]\.har$")
         text = out.getvalue()
         self.assertIn("GET 200 hxxp://evil[.]test/a?", text)
@@ -104,6 +104,14 @@ class OpenMailTests(unittest.TestCase):
         self.assertIn("evil[.]test", text)
         self.assertNotIn("old", text.split("-- proxy")[1])
         self.assertNotIn(HTTP, text)
+
+    def test_a_failed_launch_ends_what_it_left_in_the_guest(self) -> None:
+        guest = mock.Mock()
+        guest.run.side_effect = vmrun_guest.VMError("timeout")
+        guest.kill_matching.return_value = ([7], [])
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(vmrun_guest.VMError):
+            open_mail.launch(guest, [], "C:\\linklab\\run")
+        guest.kill_matching.assert_called_once_with("C:\\linklab\\run")
 
     def test_guest_run_keeps_each_argument_apart(self) -> None:
         guest = Guest("lab.vmx", "someone", "x", "vmrun", 5)

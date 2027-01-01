@@ -102,8 +102,22 @@ def collect(guest: Guest, guest_dir: str, downloads: str, out: Path, link_id: st
             print(f"unreadable HAR: {clean(error)}")
 
 
+def launch(guest: Guest, arguments: list[str], run_dir: str) -> None:
+    """Run open_link.ps1; on a failure, end what this run left in the guest."""
+    try:
+        guest.run(GUEST_PS, arguments)
+    except VMError:
+        # a vmrun timeout ends only vmrun, so the guest script could still open the link later
+        try:
+            killed, failed = guest.kill_matching(run_dir)
+            print(f"launch failed; ended guest processes {killed}, could not end {failed}")
+        except VMError as error:
+            print(f"launch failed and the guest could not be cleaned up, check the VM: {error}")
+        raise
+
+
 def open_mail(args: argparse.Namespace, guest: Guest, console: Console) -> Path:
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out = resolve_cli_path(args.out) / f"ev{args.id}-{stamp}"
     # a folder of its own per run, so the guest never mixes two runs
     run_dir = f"{args.guest_dir}\\{stamp}"
@@ -112,7 +126,7 @@ def open_mail(args: argparse.Namespace, guest: Guest, console: Console) -> Path:
     guest.run(TASKKILL, ["/F", "/IM", "firefox.exe"], check=False)
     started = datetime.datetime.now().astimezone().replace(microsecond=0)
     print(f"start {started.isoformat()}  evidence: {out}")
-    guest.run(GUEST_PS, arguments)
+    launch(guest, arguments, run_dir)
     first = min(18, args.wait)
     for suffix, pause in (("a", first), ("b", args.wait - first)):
         time.sleep(pause)
