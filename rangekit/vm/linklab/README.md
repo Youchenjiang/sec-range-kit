@@ -39,6 +39,21 @@ python -m rangekit.dfir.eml links <mail folder> --out <links.txt> --match <regex
 
 For each stop, note the time and the final URL and take a screenshot. When a redirect stops, look for `DENY` in `proxy.log`; add a host only if you may visit it, then restart the proxy.
 
+## Or drive it from the host
+
+`open_mail` runs `open_link.ps1` through VMware Tools, takes two screenshots and copies the HTTP log and HAR files back, so nothing has to be typed in the guest. Copy `open_link.ps1` and `links.txt` to `C:\linklab` first.
+
+```powershell
+python -m rangekit.vm.linklab.open_mail --vmx <file.vmx> --id 03 --proxy-host <host-only IP> --out <evidence folder> --proxy-log <proxy.log> --creds-file <file outside the repository>
+python -m rangekit.vm.linklab.console --vmx <file.vmx> type "text"   # keystrokes; shot <out.png> for a screenshot
+```
+
+- `vmrun` takes the guest password on its command line, where other programs on the host can see it: use a throw-away lab password only.
+- `open_mail` first ends every `firefox.exe` in the guest.
+- Its proxy listing hides Mozilla and Microsoft background hosts (`--hide ""` shows all); `proxy.log` itself stays complete.
+- `console` needs a US keyboard layout in the guest.
+- Both are tested with `vmrun` and `vmcli` faked only, not yet on a VM.
+
 ## Rules while a page is open
 
 - Type nothing (not even fake data), do not sign in or pay, do not allow notifications, do not install anything, do not run what a page tells you to paste, and do not open a downloaded file.
