@@ -4,7 +4,8 @@
 #   .\open_link.ps1 -Id 03 -Links C:\linklab\links.txt -ProxyHost <host-only IP>
 #
 # -Links holds "NN hxxp://..." lines (python -m rangekit.dfir.eml links). -Id dry is a dry run on example.com,
-# which the proxy refuses unless you allow it. Firefox runs without admin rights. Evidence: <OutDir>\ev<Id>.
+# which the proxy refuses unless you allow it. Firefox runs without admin rights. Evidence: <OutDir>\ev<Id>,
+# then ev<Id>_2 and so on: every run gets its own folder and browser profile.
 # -PrepareOnly writes the profile and start page and opens nothing. ASCII ONLY.
 [CmdletBinding()]
 param(
@@ -24,11 +25,16 @@ $line = @(@('dry hxxp://example[.]com/dryrun') + @(Get-Content -LiteralPath $Lin
 if ($line.Count -ne 1) { throw "link $Id not found exactly once" }
 $url = $line[0].Substring($Id.Length + 1).Trim().Replace('hxxp', 'http').Replace('[.]', '.')
 if ($url -notmatch '^https?://\S+$') { throw "link $Id is not an http link" }
-$ev = [IO.Path]::GetFullPath((Join-Path $OutDir "ev$Id"))
+$base = [IO.Path]::GetFullPath((Join-Path $OutDir "ev$Id"))
+$ev = $base
+for ($n = 2; Test-Path -LiteralPath $ev; $n++) { $ev = "${base}_$n" }
 # these characters would change the meaning of the batch file below
 if ($ev -match '["%&^<>|]') { throw "unsupported character in $ev" }
 $prof = "$ev\profile"
-New-Item -ItemType Directory -Force $prof, "$ev\har" | Out-Null
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+# without -Force this fails if another run took the folder in the meantime
+New-Item -ItemType Directory $ev | Out-Null
+New-Item -ItemType Directory $prof, "$ev\har" | Out-Null
 $har = "$ev\har".Replace('\', '\\')
 @"
 user_pref("network.proxy.type", 1);
@@ -87,8 +93,10 @@ start "" "%ProgramFiles%\Mozilla Firefox\firefox.exe" -no-remote -profile "$prof
 "@ | Out-File "$ev\run.cmd" -Encoding ascii
 if ($PrepareOnly) { "prepared $ev"; return }
 $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
+$task = 'linklab-' + (Split-Path $ev -Leaf)
 $action = New-ScheduledTaskAction -Execute "$ev\run.cmd"
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName "linklab$Id" -Action $action -Principal $principal -Force | Out-Null
+Register-ScheduledTask -TaskName $task -Action $action -Principal $principal -Force | Out-Null
 "$(Get-Date -Format o) opening link $Id" | Out-File "$ev\opened.txt" -Encoding ascii
-Start-ScheduledTask -TaskName "linklab$Id"
+Start-ScheduledTask -TaskName $task
+"opened link $Id, evidence in $ev"

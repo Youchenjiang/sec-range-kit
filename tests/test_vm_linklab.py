@@ -81,8 +81,7 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
         out = await self.send(f"CONNECT good.test:{self.up} HTTP/1.1\r\n\r\n", b"GET / HTTP/1.1\r\nHost: x\r\n\r\n")
         self.assertIn(b"200 Connection Established", out)
         self.assertTrue(out.endswith(b"hello"))
-        log = self.log.read_text("utf-8")
-        self.assertIn("ALLOW", log)
+        self.assertIn("ALLOW\t#1", self.log.read_text("utf-8"))
 
     async def test_refuses_everything_else_without_connecting_or_resolving(self) -> None:
         refused = {
@@ -99,6 +98,14 @@ class ProxyTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn(b" 403 ", await self.send(f"{request} HTTP/1.1\r\n\r\n"))
         self.assertEqual(([], []), (self.seen, self.asked))
         self.assertIn("DENY", self.log.read_text("utf-8"))
+
+    async def test_answers_expect_continue_before_reading_the_body(self) -> None:
+        head = (f"POST {HTTP}good.test:{self.up}/ HTTP/1.1\r\nContent-Length: 2\r\n"
+                "Expect: 100-continue\r\n\r\n")
+        out = await self.send(head, b"ok")
+        self.assertIn(b"100 Continue", out)
+        self.assertTrue(out.endswith(b"hello"))
+        self.assertNotIn(b"Expect", self.seen[-1])
 
     async def test_a_second_request_and_a_broken_one_are_not_forwarded(self) -> None:
         two = (f"GET {HTTP}good.test:{self.up}/1 HTTP/1.1\r\n\r\n"
@@ -118,7 +125,8 @@ class ProxySetupTests(unittest.TestCase):
 
     def test_refuses_to_listen_everywhere(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(2, allow_proxy.main(["--listen", "0.0.0.0", "--allowed", "unused"]))
+            for address in ("0.0.0.0", "8.8.8.8"):
+                self.assertEqual(2, allow_proxy.main(["--listen", address, "--allowed", "unused"]))
 
     def test_example_allowlist_loads_without_comments(self) -> None:
         self.assertEqual({"host.example"}, allow_proxy.load_allowed(LAB / "allowed.example.txt"))
@@ -161,6 +169,9 @@ class LabScriptTests(unittest.TestCase):
             self.assertIn('"network.proxy.http", "proxy.test"', (folder / "ev03" / "profile" / "user.js").read_text())
             self.assertIn("go.html", (folder / "ev03" / "run.cmd").read_text("ascii"))
             self.assertFalse((folder / "ev03" / "opened.txt").exists())
+            again = self.prepare(folder, links, "03")
+            self.assertEqual(0, again.returncode, again.stdout + again.stderr)
+            self.assertTrue((folder / "ev03_2" / "profile" / "user.js").exists())
 
     @unittest.skipUnless(SHELL and os.name == "nt", "the script writes Windows paths")
     def test_first_exported_link_and_the_dry_run_can_both_be_selected(self) -> None:

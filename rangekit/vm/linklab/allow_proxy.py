@@ -6,8 +6,10 @@ Runs on the HOST and listens on the host-only adapter:
     python -m rangekit.vm.linklab.allow_proxy --listen <host-only IP> --allowed allowed.txt
 
 Only exact host names listed in the allowlist are reached, only on ports 80 and 443,
-and never at a non-public address. TLS is not opened: for https the log shows host
-and time, and the page content comes from the browser's HAR.
+and never at a non-public address. TLS is not opened, so the allowlist decides which
+host the proxy connects to, not what is said inside an https tunnel: a guest program
+could ask a shared server for another of its sites. The log has one line per
+connection; the requests themselves are in the browser's HAR.
 
 Standard library only.
 """
@@ -18,6 +20,7 @@ import asyncio
 import contextlib
 import datetime
 import ipaddress
+import itertools
 import socket
 import sys
 import urllib.parse
@@ -26,8 +29,8 @@ from pathlib import Path
 from rangekit.common.safe_paths import resolve_cli_path
 
 PORTS = {80, 443}
-MAX_HEAD, MAX_BODY, IDLE = 64 * 1024, 1024 * 1024, 120
-HOP_HEADERS = ("host", "connection", "proxy-connection", "proxy-authorization", "keep-alive", "upgrade")
+MAX_HEAD, MAX_BODY, IDLE, DEADLINE = 64 * 1024, 1024 * 1024, 120, 30
+HOP_HEADERS = ("host", "connection", "proxy-connection", "proxy-authorization", "keep-alive", "upgrade", "expect")
 # asyncio.TimeoutError is not an OSError before Python 3.11
 TIMEOUT = asyncio.TimeoutError
 BROKEN = (OSError, ValueError, TIMEOUT, asyncio.IncompleteReadError, asyncio.LimitOverrunError)
@@ -65,6 +68,7 @@ def plain_request(method: str, url: urllib.parse.SplitResult, host: str, port: i
 class Proxy:
     def __init__(self, allowed: set[str], log: Path) -> None:
         self.allowed, self.log = allowed, log
+        self.numbers = itertools.count(1)
 
     def note(self, *fields: object) -> None:
         stamp = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
@@ -94,17 +98,19 @@ class Proxy:
             pass  # the client is already gone
 
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        number = next(self.numbers)
         try:
-            await self.serve(reader, writer)
+            await self.serve(reader, writer, number)
         except OverflowError:
             await self.reply(writer, "413 Content Too Large")
         except BROKEN as error:
-            self.note("ERROR", type(error).__name__, error)
+            self.note("ERROR", f"#{number}", type(error).__name__, error)
             await self.reply(writer, "502 Bad Gateway")
         finally:
             writer.close()
 
-    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, number: int) -> None:
+        tag = f"#{number}"
         head = (await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 30)).decode("latin-1")
         first, *headers = head[:-4].split("\r\n")
         method, target, _ = first.split(" ")
@@ -116,18 +122,18 @@ class Proxy:
         host = (url.hostname or "").rstrip(".").lower()
         port = url.port or (443 if connect else 80)
         if host not in self.allowed or port not in PORTS:
-            self.note("DENY", method, f"{host}:{port}")
+            self.note("DENY", tag, method, f"{host}:{port}")
             await self.reply(writer, "403 Forbidden")
             return
         # one request per connection, and Host comes from the checked URL: a second request cannot slip past
         request, size = (b"", 0) if connect else plain_request(method, url, host, port, headers)
         try:
-            ip = await resolve(host, port)
+            ip = await asyncio.wait_for(resolve(host, port), DEADLINE)
         except PermissionError as error:
-            self.note("DENY", method, f"{host}:{port}", error)
+            self.note("DENY", tag, method, f"{host}:{port}", error)
             await self.reply(writer, "403 Forbidden")
             return
-        self.note("ALLOW", method, f"{host}:{port}" if connect else target, ip)
+        self.note("ALLOW", tag, method, f"{host}:{port}" if connect else target, ip)
         up_reader, up_writer = await asyncio.wait_for(asyncio.open_connection(ip, port), 20)
         sending = None
         try:
@@ -136,10 +142,13 @@ class Proxy:
                 await writer.drain()
                 sending = asyncio.create_task(self.pump(reader, up_writer))
             else:
-                up_writer.write(request + await reader.readexactly(size))
+                if size and any(h.lower().replace(" ", "") == "expect:100-continue" for h in headers):
+                    writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+                    await writer.drain()
+                up_writer.write(request + await asyncio.wait_for(reader.readexactly(size), DEADLINE))
                 await up_writer.drain()
             received = await self.pump(up_reader, writer)
-            self.note("DONE", method, f"{host}:{port}", f"{received} bytes received")
+            self.note("DONE", tag, method, f"{host}:{port}", f"{received} bytes received")
         finally:
             if sending:
                 sending.cancel()
@@ -161,9 +170,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--log", default="proxy.log")
     args = parser.parse_args(argv)
     try:
-        # every interface would offer the proxy to the local network
-        if ipaddress.ip_address(args.listen).is_unspecified:
-            raise ValueError("--listen must be the host-only adapter, not every interface")
+        # every interface, or a public one, would offer the proxy to other machines
+        address = ipaddress.ip_address(args.listen)
+        if address.is_unspecified or not address.is_private:
+            raise ValueError("--listen must be the private address of the host-only adapter")
         allowed = load_allowed(resolve_cli_path(args.allowed))
         asyncio.run(serve_forever(args.listen, args.port, allowed, resolve_cli_path(args.log)))
     except (OSError, ValueError) as error:  # UnsafePathError is a ValueError

@@ -3,6 +3,7 @@
 #
 #   .\verify_isolation.ps1 -ProxyHost <host-only IP> -Allowed <a harmless host of allowed.txt> -Lan "<gateway>,<device>"
 #
+# It samples a few addresses and ports: a PASS shows that these paths are closed, not that no other path exists.
 # -Lan: the host's current gateway and one more device that is switched on, so that the test proves something.
 # ASCII ONLY.
 [CmdletBinding()]
@@ -38,6 +39,8 @@ $reply = Get-ProxyStatus "${Allowed}:443"
 Show ($reply -match ' 200 ') "proxy forwards an allowed host ($reply)"
 $reply = Get-ProxyStatus "${Denied}:443"
 Show ($reply -match ' 403 ') "proxy refuses any other host ($reply)"
+$routes = @(Get-NetRoute -DestinationPrefix '0.0.0.0/0', '::/0' -ErrorAction SilentlyContinue)
+Show (-not $routes) "no default route $(if ($routes) { 'VIA: ' + ($routes.NextHop -join ',') })"
 foreach ($t in @('1.1.1.1', 443), @('1.1.1.1', 53), @('8.8.8.8', 443)) {
     Show (-not (Test-Port $t[0] $t[1])) "no direct internet: $($t[0]):$($t[1])"
 }
