@@ -1,0 +1,4 @@
+# One exact host name per line; subdomains are not included.
+# Start with only the hosts of the links you were given. Add a redirect target only after you see it in
+# proxy.log as DENY and you are allowed to visit it. Keep your own list outside the repository.
+host.example
