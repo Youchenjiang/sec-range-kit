@@ -84,7 +84,8 @@ class EmlTests(unittest.TestCase):
         self.mail.write_bytes(b"Content-Type: text/plain; charset=no-such\r\n\r\nmarker{1}\r\n")
         self.assertIn("GREP 'marker{1}'", eml.report(self.mail, needle=eml.re.compile(rb"marker\{\d\}")))
 
-    def run_main(self, *argv: str) -> tuple[int, str]:
+    @staticmethod
+    def run_main(*argv: str) -> tuple[int, str]:
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             code = eml.main(list(argv))

@@ -28,7 +28,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from rangekit.common.safe_paths import UnsafePathError, resolve_cli_path
+from rangekit.common.safe_paths import resolve_cli_path
 
 COMMON_HEADERS = frozenset(
     """delivered-to received x-received arc-seal arc-message-signature arc-authentication-results
@@ -241,6 +241,28 @@ def html_lines(page: Page, show_text: bool) -> list[str]:
     return lines
 
 
+def part_lines(part: Message, body: bytes, show_text: bool, needle: re.Pattern[bytes] | None) -> list[str]:
+    lines = [
+        f"  part {clean(part.get_content_type())} name={clean(decoded_header(part.get_filename() or '-'))} "
+        f"{len(body)} bytes sha256={hashlib.sha256(body).hexdigest()} magic={body[:8]!r}"
+    ]
+    if needle:
+        lines += [f"    GREP {clean(match.group().decode('utf-8', 'replace'), 150)!r}"
+                  for match in needle.finditer(body)]
+    if part.get_content_maintype() != "text":
+        return lines
+    text = part_text(part, body)
+    invisible = ZERO_WIDTH.findall(text)
+    if invisible:
+        lines.append(f"    zero-width characters: {len(invisible)} {sorted({hex(ord(c)) for c in invisible})}")
+    if part.get_content_type() == "text/html":
+        return lines + html_lines(parse_html(text), show_text)
+    lines += [f"    link {clean(defang_target(url))}" for url in dict.fromkeys(URL.findall(text))]
+    if show_text:
+        lines.append("    text: " + defang(clean(text, 4000)))
+    return lines
+
+
 def report(path: Path, show_text: bool = False, needle: re.Pattern[bytes] | None = None) -> str:
     raw = path.read_bytes()
     message = message_from_bytes(raw, policy=policy.compat32)
@@ -251,26 +273,9 @@ def report(path: Path, show_text: bool = False, needle: re.Pattern[bytes] | None
         lines.append(f"  dkim body hash d={clean(check['domain'])}: {check['result']}{partial}")
     hosts: Counter[str] = Counter()
     for part, body in leaf_parts(message):
-        lines.append(
-            f"  part {clean(part.get_content_type())} name={clean(decoded_header(part.get_filename() or '-'))} "
-            f"{len(body)} bytes sha256={hashlib.sha256(body).hexdigest()} magic={body[:8]!r}"
-        )
-        if needle:
-            lines += [f"    GREP {clean(match.group().decode('utf-8', 'replace'), 150)!r}"
-                      for match in needle.finditer(body)]
-        if part.get_content_maintype() != "text":
-            continue
-        text = part_text(part, body)
-        hosts.update(host_of(url) or "(unparseable)" for url in URL.findall(text))
-        invisible = ZERO_WIDTH.findall(text)
-        if invisible:
-            lines.append(f"    zero-width characters: {len(invisible)} {sorted({hex(ord(c)) for c in invisible})}")
-        if part.get_content_type() == "text/html":
-            lines += html_lines(parse_html(text), show_text)
-        else:
-            lines += [f"    link {clean(defang_target(url))}" for url in dict.fromkeys(URL.findall(text))]
-            if show_text:
-                lines.append("    text: " + defang(clean(text, 4000)))
+        lines += part_lines(part, body, show_text, needle)
+        if part.get_content_maintype() == "text":
+            hosts.update(host_of(url) or "(unparseable)" for url in URL.findall(part_text(part, body)))
     top = ", ".join(f"{clean(host).replace('.', '[.]')} x{count}" for host, count in hosts.most_common(15))
     lines.append(f"  url hosts: {top or '-'}")
     return "\n".join(lines)
@@ -346,7 +351,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.reconfigure(errors="replace")
     try:
         return run(build_parser().parse_args(argv))
-    except (OSError, UnsafePathError, ValueError, re.error) as error:
+    except (OSError, ValueError, re.error) as error:  # UnsafePathError is a ValueError
         print(f"error: {error}", file=sys.stderr)
         return 2
 

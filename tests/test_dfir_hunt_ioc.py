@@ -29,7 +29,8 @@ class HuntIocTests(unittest.TestCase):
         failures, output = parse_failures([SCRIPT])
         self.assertEqual(0, failures, output)
 
-    def hunt(self, folder: Path, rows: list[tuple[str, str, str]]) -> tuple[int, list[dict[str, str]]]:
+    @staticmethod
+    def hunt(folder: Path, rows: list[tuple[str, str, str]]) -> tuple[int, list[dict[str, str]]]:
         iocs, out = folder / "iocs.csv", folder / "hits.csv"
         with iocs.open("w", newline="", encoding="ascii") as handle:
             csv.writer(handle).writerows([("type", "value", "note"), *rows])
