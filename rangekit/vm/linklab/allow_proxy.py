@@ -20,7 +20,6 @@ import asyncio
 import contextlib
 import datetime
 import ipaddress
-import itertools
 import socket
 import sys
 import urllib.parse
@@ -52,8 +51,8 @@ async def resolve(host: str, port: int) -> str:
 
 
 def plain_request(method: str, url: urllib.parse.SplitResult, host: str, port: int,
-                  headers: list[str]) -> tuple[bytes, int]:
-    """(rewritten request head, body length) of a non-CONNECT request."""
+                  headers: list[str]) -> tuple[bytes, int, bool]:
+    """(rewritten request head, body length, client waits for 100 Continue) of a non-CONNECT request."""
     fields = {name.strip().lower(): value.strip() for name, _, value in (h.partition(":") for h in headers)}
     size = int(fields.get("content-length", 0))
     if "transfer-encoding" in fields or not 0 <= size <= MAX_BODY:
@@ -62,13 +61,14 @@ def plain_request(method: str, url: urllib.parse.SplitResult, host: str, port: i
     path = urllib.parse.urlunsplit(("", "", url.path or "/", url.query, ""))
     name = host if port == 80 else f"{host}:{port}"
     lines = [f"{method} {path} HTTP/1.1", f"Host: {name}", *keep, "Connection: close", "", ""]
-    return "\r\n".join(lines).encode("latin-1"), size
+    expects = size > 0 and fields.get("expect", "").lower() == "100-continue"
+    return "\r\n".join(lines).encode("latin-1"), size, expects
 
 
 class Proxy:
     def __init__(self, allowed: set[str], log: Path) -> None:
         self.allowed, self.log = allowed, log
-        self.numbers = itertools.count(1)
+        self.connections = 0
 
     def note(self, *fields: object) -> None:
         stamp = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
@@ -97,8 +97,30 @@ class Proxy:
         except OSError:
             pass  # the client is already gone
 
+    @staticmethod
+    async def forward(reader: asyncio.StreamReader, writer: asyncio.StreamWriter,
+                      upstream: asyncio.StreamWriter, request: tuple[bytes, int, bool]) -> None:
+        head, size, expects = request
+        if expects:
+            writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
+            await writer.drain()
+        upstream.write(head + await asyncio.wait_for(reader.readexactly(size), DEADLINE))
+        await upstream.drain()
+
+    async def admit(self, tag: str, method: str, host: str, port: int) -> str | None:
+        """The address to connect to, or None after logging why the request is refused."""
+        if host not in self.allowed or port not in PORTS:
+            self.note("DENY", tag, method, f"{host}:{port}")
+            return None
+        try:
+            return await asyncio.wait_for(resolve(host, port), DEADLINE)
+        except PermissionError as error:
+            self.note("DENY", tag, method, f"{host}:{port}", error)
+            return None
+
     async def handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        number = next(self.numbers)
+        self.connections += 1
+        number = self.connections
         try:
             await self.serve(reader, writer, number)
         except OverflowError:
@@ -121,32 +143,22 @@ class Proxy:
             return
         host = (url.hostname or "").rstrip(".").lower()
         port = url.port or (443 if connect else 80)
-        if host not in self.allowed or port not in PORTS:
-            self.note("DENY", tag, method, f"{host}:{port}")
-            await self.reply(writer, "403 Forbidden")
-            return
         # one request per connection, and Host comes from the checked URL: a second request cannot slip past
-        request, size = (b"", 0) if connect else plain_request(method, url, host, port, headers)
-        try:
-            ip = await asyncio.wait_for(resolve(host, port), DEADLINE)
-        except PermissionError as error:
-            self.note("DENY", tag, method, f"{host}:{port}", error)
+        request = None if connect else plain_request(method, url, host, port, headers)
+        ip = await self.admit(tag, method, host, port)
+        if ip is None:
             await self.reply(writer, "403 Forbidden")
             return
         self.note("ALLOW", tag, method, f"{host}:{port}" if connect else target, ip)
         up_reader, up_writer = await asyncio.wait_for(asyncio.open_connection(ip, port), 20)
         sending = None
         try:
-            if connect:
+            if request is None:
                 writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
                 await writer.drain()
                 sending = asyncio.create_task(self.pump(reader, up_writer))
             else:
-                if size and any(h.lower().replace(" ", "") == "expect:100-continue" for h in headers):
-                    writer.write(b"HTTP/1.1 100 Continue\r\n\r\n")
-                    await writer.drain()
-                up_writer.write(request + await asyncio.wait_for(reader.readexactly(size), DEADLINE))
-                await up_writer.drain()
+                await self.forward(reader, writer, up_writer, request)
             received = await self.pump(up_reader, writer)
             self.note("DONE", tag, method, f"{host}:{port}", f"{received} bytes received")
         finally:
