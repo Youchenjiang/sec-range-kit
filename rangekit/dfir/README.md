@@ -17,9 +17,11 @@ The pinned versions (`dissect.target==3.20`, `dissect.esedb==3.18`) are the know
 |---|---|
 | `rangekit.dfir.query` | E01 / triage-bundle preflight and queries: directory list, stat, extract, raw `$MFT` name search, deleted MFT recovery, Registry, EVTX, SQLite, bounded artifact search |
 | `rangekit.dfir.ese` | Bounded read-only ESE tables / schema / records (`SRUDB.dat`, `Windows.edb`) |
+| `rangekit.dfir.eml` | Offline `.eml` triage: headers, authentication results, part hashes, DKIM body hash, shown-versus-real link hosts, hidden text; output is defanged |
 | `rangekit.dfir.ad1` | AD1 image list / metadata / extraction without FTK Imager |
 | `rangekit.dfir.linux_audit` | Rebuild auditd events (SYSCALL, EXECVE, CWD, PATH, PROCTITLE) without `ausearch` |
 | `response/linux_triage.sh` | Read-only Linux endpoint triage |
+| `response/hunt_ioc.ps1` | Read-only search for the indicators of a CSV you supply (`type,value,note`) in files, download marks and, with `-System`, the live host |
 | `response/emergency_contain.sh`, `.ps1` | Reversible containment; status-only by default, apply and rollback need explicit scope variables |
 
 Run preflight before the clock starts so parser problems surface early. Preflight fails closed when it sees `SRUDB.dat` or `Windows.edb` and the ESE backend is missing or the wrong version.
@@ -40,6 +42,23 @@ python -m rangekit.dfir.ad1 --list <image.ad1>
 ```
 
 Extract and recover never overwrite existing output. Do not write recovered secrets into the repository.
+
+## Mail and indicator search
+
+```bash
+python -m rangekit.dfir.eml report <mail folder>                 # --only 0,3  --text  --grep <regex>
+python -m rangekit.dfir.eml links <mail folder> --out <file>     # for rangekit/vm/linklab
+```
+
+Mails are numbered by file name. The DKIM line checks the body hash only, not the signature: `match` means the body is as the signer sent it, and says nothing about who the signer is or about unsigned headers.
+
+```powershell
+.\rangekit\dfir\response\hunt_ioc.ps1 -Ioc <iocs.csv> -Path C:\Users -Out <hits.csv>
+```
+
+`-System` adds the DNS cache, connections, autoruns, services, scheduled tasks and event logs. It has only had a run without administrator rights and without a matching indicator on live sources, so treat it as unverified. `review:*` rows are leads that matched no indicator. An `INCOMPLETE SEARCH` warning lists what could not be read.
+
+The mail report applies only plain `.class` and `#id` rules of a style sheet, so text hidden another way is listed as normal text. Mails over `--max-mb` (50) are skipped, with a `SKIPPED` line.
 
 ## Origin
 

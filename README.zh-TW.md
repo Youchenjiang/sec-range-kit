@@ -15,8 +15,9 @@
 | 情境 | 入口 |
 |---|---|
 | 解題賽（Jeopardy CTF）：備妥筆電、建立解題資料夾 | [`rangekit/ctf/`](rangekit/ctf/README.md)，再照[檢查清單](rangekit/ctf/CHECKLIST.zh-TW.md)做 |
-| 鑑識：E01、AD1、triage 收集包、auditd | [`rangekit/dfir/`](rangekit/dfir/README.md) |
+| 鑑識：E01、AD1、triage 收集包、auditd、可疑郵件 | [`rangekit/dfir/`](rangekit/dfir/README.md) |
 | 操作 Windows 分析 VM：建置、蒐證、跑情境 | [`rangekit/vm/`](rangekit/vm/README.md) |
+| 在隔離 VM 裡開可疑連結 | [`rangekit/vm/linklab/`](rangekit/vm/linklab/README.md) |
 | 多人或多個 AI 處理同一個案例 | [`rangekit/collab/`](rangekit/collab/README.md) |
 | 用 MCP 把工具接給 AI | [`rangekit/mcp/`](rangekit/mcp/README.md) |
 | 給 AI 查的技術參考 | [`skills/`](skills/) |
