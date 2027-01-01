@@ -33,7 +33,7 @@ python -m rangekit.dfir.eml links <mail folder> --out <links.txt> --match <regex
 ```powershell
 # every line must say PASS, after every boot
 .\verify_isolation.ps1 -ProxyHost <host-only IP> -Allowed <a harmless listed host> -Lan "<gateway>,<another device>"
-# 00 is a dry run that the proxy refuses; then one link at a time
+# "dry" is a dry run that the proxy refuses; then one link at a time
 .\open_link.ps1 -Id 03 -Links C:\linklab\links.txt -ProxyHost <host-only IP>
 ```
 

@@ -17,6 +17,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 from _ps_parse import HAVE_PWSH, parse_failures  # noqa: E402
 
+from rangekit.dfir import eml  # noqa: E402
 from rangekit.vm.linklab import allow_proxy  # noqa: E402
 
 LAB = Path(__file__).resolve().parents[1] / "rangekit" / "vm" / "linklab"
@@ -137,18 +138,22 @@ class LabScriptTests(unittest.TestCase):
         failures, output = parse_failures(SCRIPTS)
         self.assertEqual(0, failures, output)
 
+    @staticmethod
+    def prepare(folder: Path, links: Path, link_id: str) -> subprocess.CompletedProcess:
+        env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
+        return subprocess.run(
+            [SHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+             str(LAB / "open_link.ps1"), "-Id", link_id, "-Links", str(links), "-ProxyHost", "proxy.test",
+             "-OutDir", str(folder), "-PrepareOnly"],
+            capture_output=True, text=True, timeout=120, check=False, env=env)
+
     @unittest.skipUnless(SHELL and os.name == "nt", "the script writes Windows paths")
     def test_open_link_prepares_one_link_without_opening_it(self) -> None:
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name).resolve()
             links = folder / "links.txt"
             links.write_text("03 hxxps://bad[.]example/p?x=</script>\n", encoding="ascii")
-            env = {key: value for key, value in os.environ.items() if key.upper() != "PSMODULEPATH"}
-            result = subprocess.run(
-                [SHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
-                 str(LAB / "open_link.ps1"), "-Id", "03", "-Links", str(links), "-ProxyHost", "proxy.test",
-                 "-OutDir", str(folder), "-PrepareOnly"],
-                capture_output=True, text=True, timeout=120, check=False, env=env)
+            result = self.prepare(folder, links, "03")
             self.assertEqual(0, result.returncode, result.stdout + result.stderr)
             page = (folder / "ev03" / "go.html").read_text("ascii")
             self.assertIn("https://bad.example/p?x=", page)
@@ -156,6 +161,19 @@ class LabScriptTests(unittest.TestCase):
             self.assertIn('"network.proxy.http", "proxy.test"', (folder / "ev03" / "profile" / "user.js").read_text())
             self.assertIn("go.html", (folder / "ev03" / "run.cmd").read_text("ascii"))
             self.assertFalse((folder / "ev03" / "opened.txt").exists())
+
+    @unittest.skipUnless(SHELL and os.name == "nt", "the script writes Windows paths")
+    def test_first_exported_link_and_the_dry_run_can_both_be_selected(self) -> None:
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name).resolve()
+            (folder / "a.eml").write_bytes(b"Subject: s\r\n\r\nhttps://first.example/x\r\n")
+            links = folder / "links.txt"
+            with mock.patch("builtins.print"):
+                self.assertEqual(0, eml.main(["links", str(folder / "a.eml"), "--out", str(links)]))
+            for link_id, host in (("00", "first.example"), ("dry", "example.com")):
+                result = self.prepare(folder, links, link_id)
+                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+                self.assertIn(host, (folder / f"ev{link_id}" / "go.html").read_text("ascii"))
 
 
 if __name__ == "__main__":

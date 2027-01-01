@@ -3,12 +3,12 @@
 #
 #   .\open_link.ps1 -Id 03 -Links C:\linklab\links.txt -ProxyHost <host-only IP>
 #
-# -Links holds "NN hxxp://..." lines (python -m rangekit.dfir.eml links). -Id 00 is a dry run on example.com,
+# -Links holds "NN hxxp://..." lines (python -m rangekit.dfir.eml links). -Id dry is a dry run on example.com,
 # which the proxy refuses unless you allow it. Firefox runs without admin rights. Evidence: <OutDir>\ev<Id>.
 # -PrepareOnly writes the profile and start page and opens nothing. ASCII ONLY.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidatePattern('^\d\d+$')][string]$Id,
+    [Parameter(Mandatory = $true)][ValidatePattern('^(\d\d+|dry)$')][string]$Id,
     [Parameter(Mandatory = $true)][string]$Links,
     [Parameter(Mandatory = $true)][ValidatePattern('^[\w.-]+$')][string]$ProxyHost,
     [int]$ProxyPort = 8888,
@@ -20,7 +20,7 @@ $ErrorActionPreference = 'Stop'
 if (-not $PrepareOnly -and (Get-CimInstance Win32_ComputerSystem).Model -notmatch 'Virtual|VMware') {
     throw 'do not run this on the host'
 }
-$line = @(@('00 hxxp://example[.]com/dryrun') + @(Get-Content -LiteralPath $Links) | Where-Object { $_ -like "$Id *" })
+$line = @(@('dry hxxp://example[.]com/dryrun') + @(Get-Content -LiteralPath $Links) | Where-Object { $_ -like "$Id *" })
 if ($line.Count -ne 1) { throw "link $Id not found exactly once" }
 $url = $line[0].Substring($Id.Length + 1).Trim().Replace('hxxp', 'http').Replace('[.]', '.')
 if ($url -notmatch '^https?://\S+$') { throw "link $Id is not an http link" }
