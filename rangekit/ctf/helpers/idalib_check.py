@@ -4,11 +4,11 @@
 "Connected" in Claude Code only proves that the server starts. This drives the same server the same way
 (MCP over stdio): handshake, open a copy, list functions, decompile one, close.
 
-    python idalib_check.py                          # the idalib entry of .mcp.json in this folder
-    python idalib_check.py --config path/.mcp.json --binary sample.exe
-    python idalib_check.py --server path/to/idalib-mcp.exe
+    python idalib_check.py                      # run it in the folder that holds your .mcp.json
+    python idalib_check.py --binary sample.exe
 
-It runs the command written in the config, so point it only at your own workspace. The binary is copied to
+It runs the idalib command in that .mcp.json, so use it only in your own workspace, never in a folder with
+challenge files. Nothing on the command line can choose another program. The binary is copied to
 a temporary folder first, because IDA writes its database next to the input. Without --binary it uses a
 copy of the running Python executable. Standard library only. Exit code 0 = all steps passed, 1 = a step
 failed, 2 = no server to test.
@@ -19,47 +19,102 @@ import argparse
 import json
 import os
 import queue
+import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 SESSION = "idalib-check"
-DEFAULT_ARGS = ["--stdio", "--max-workers", "1"]
+CONFIG = Path(".mcp.json")
+VARIABLE = re.compile(r"\$\{(\w+)(?::-([^}]*))?\}")
 
 
 class CheckError(RuntimeError):
     """A step failed; the message says which one and why."""
 
 
-def server_command(config: Path) -> list[str]:
-    """Return the command line of the idalib server in an .mcp.json file."""
+@dataclass
+class ServerEntry:
+    """How the MCP config says to start the server."""
+
+    command: list[str]
+    env: dict[str, str] = field(default_factory=dict)
+    cwd: str | None = None
+
+
+def expand(text: str) -> str:
+    """Fill in ${NAME} and ${NAME:-default} the way Claude Code does in .mcp.json."""
+    def value(match: re.Match) -> str:
+        found = os.environ.get(match[1], match[2])
+        if found is None:
+            raise LookupError(f"the MCP config uses {match[0]}, but that variable is not set")
+        return found
+    return VARIABLE.sub(value, text)
+
+
+def read_entry(name: str, entry) -> ServerEntry | None:
+    """Return the entry when it starts idalib, also through a wrapper such as uv; otherwise None."""
+    if not isinstance(entry, dict) or not isinstance(entry.get("command"), str):
+        return None
+    args, env, cwd = entry.get("args") or [], entry.get("env") or {}, entry.get("cwd")
+    if "idalib" not in " ".join([name, entry["command"], str(args)]).lower():
+        return None
+    if not isinstance(args, list) or not isinstance(env, dict):
+        raise LookupError(f"server {name}: args must be a list and env an object")
+    return ServerEntry([expand(str(part)) for part in (entry["command"], *args)],
+                       {key: expand(str(value)) for key, value in env.items()}, expand(cwd) if cwd else None)
+
+
+def find_server(config: Path) -> ServerEntry:
+    """Return the idalib server of an .mcp.json file."""
     try:
-        servers = json.loads(config.read_text(encoding="utf-8-sig")).get("mcpServers", {})
-    except FileNotFoundError:
-        raise LookupError(f"{config} does not exist") from None
-    except (ValueError, AttributeError) as exc:
-        raise LookupError(f"{config} is not a valid MCP config: {exc}") from None
+        data = json.loads(config.read_text(encoding="utf-8-sig"))
+    except OSError as exc:
+        raise LookupError(f"cannot read {config}: {exc.strerror}; run this in your solving folder") from None
+    except ValueError as exc:
+        raise LookupError(f"{config} is not valid JSON: {exc}") from None
+    servers = data.get("mcpServers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict):
+        raise LookupError(f"{config} has no mcpServers object")
     for name, entry in servers.items():
-        command = entry.get("command", "")
-        if command and "idalib" in (name + command).lower():
-            return [command, *entry.get("args", [])]
+        found = read_entry(name, entry)
+        if found:
+            return found
     raise LookupError(f"{config} has no idalib server with a command; see MCP_SETUP.zh-TW.md")
+
+
+def end_tree(process: subprocess.Popen) -> None:
+    """End the server and the IDA workers it started."""
+    if os.name == "nt":
+        # full path: Windows would look in the current folder first, which may hold untrusted challenge files
+        taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        subprocess.run([taskkill, "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
 
 
 class StdioServer:
     """A minimal MCP client for one server started over stdio."""
 
-    def __init__(self, command: list[str], log: Path, timeout: float) -> None:
+    def __init__(self, entry: ServerEntry, log: Path, timeout: float) -> None:
         self.timeout = timeout
         self.last_id = 0
         self.lines: queue.Queue[str | None] = queue.Queue()
+        group = {} if os.name == "nt" else {"start_new_session": True}
+        # the command line is the operator's own, from the .mcp.json that Claude Code runs as well
         with log.open("wb") as err:
-            self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
-                                            text=True, encoding="utf-8", errors="replace")
+            self.process = subprocess.Popen(entry.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
+                                            text=True, encoding="utf-8", errors="replace", cwd=entry.cwd,
+                                            env={**os.environ, **entry.env}, **group)
         threading.Thread(target=self._read, daemon=True).start()
 
     def _read(self) -> None:
@@ -109,17 +164,8 @@ class StdioServer:
         return data
 
     def stop(self) -> None:
-        """End the server and the IDA workers it started."""
-        if os.name == "nt" and self.process.poll() is None:
-            taskkill = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
-            subprocess.run([str(taskkill), "/PID", str(self.process.pid), "/T", "/F"], capture_output=True, check=False)
-        elif self.process.poll() is None:
-            self.process.terminate()
-        try:
-            self.process.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            self.process.kill()
-            self.process.wait()
+        end_tree(self.process)
+        self.process.wait(timeout=10)
         for stream in (self.process.stdin, self.process.stdout):
             try:
                 stream.close()
@@ -158,15 +204,19 @@ def run_steps(server: StdioServer, binary: Path, report=print) -> None:
     report("ok  close")
 
 
-def check(command: list[str], binary: Path, timeout: float, report=print) -> bool:
+def check(entry: ServerEntry, binary: Path, timeout: float, report=print) -> bool:
     with tempfile.TemporaryDirectory(prefix="idalib-check-", ignore_cleanup_errors=True) as folder:
         copy = Path(folder, "sample" + binary.suffix)
-        shutil.copyfile(binary, copy)
         log = Path(folder, "server.log")
         try:
-            server = StdioServer(command, log, timeout)
+            shutil.copyfile(binary, copy)
         except OSError as exc:
-            report(f"FAIL  cannot start {command[0]}: {exc}")
+            report(f"FAIL  cannot copy {binary}: {exc}")
+            return False
+        try:
+            server = StdioServer(entry, log, timeout)
+        except OSError as exc:
+            report(f"FAIL  cannot start {entry.command[0]}: {exc}")
             return False
         try:
             run_steps(server, copy, report)
@@ -182,20 +232,16 @@ def check(command: list[str], binary: Path, timeout: float, report=print) -> boo
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Check that headless IDA opens and decompiles a binary.")
-    parser.add_argument("--config", type=Path, default=Path(".mcp.json"), help="MCP config (default: ./.mcp.json)")
-    parser.add_argument("--server", help="idalib-mcp executable, instead of the config")
     parser.add_argument("--binary", type=Path, default=Path(sys.executable), help="binary to open (a copy is used)")
     parser.add_argument("--timeout", type=float, default=120, help="seconds to wait for each answer (default: 120)")
     args = parser.parse_args(argv)
     try:
-        command = [args.server, *DEFAULT_ARGS] if args.server else server_command(args.config)
+        entry = find_server(CONFIG)
     except LookupError as exc:
         print(f"no server to test: {exc}", file=sys.stderr)
         return 2
-    if not args.binary.is_file():
-        parser.error(f"{args.binary} is not a file")
-    print("server:", command[0])
-    passed = check(command, args.binary, args.timeout)
+    print("server:", entry.command[0])
+    passed = check(entry, args.binary, args.timeout)
     print("PASS: headless IDA works" if passed else "FAILED: use the IDA window or the command-line tools")
     return 0 if passed else 1
 
