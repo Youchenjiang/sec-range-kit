@@ -24,7 +24,7 @@
 - [ ] 抽查工具能跑：`source ~/ctf-venv/bin/activate && python -c "import pwn, Crypto, z3"`、`gdb --version`、`vol -h`、Ghidra 能開。
 - [ ] 解題目錄：`powershell -NoProfile -ExecutionPolicy Bypass -File rangekit\ctf\setup\ctf_workspace.ps1 -Workspace C:\Users\<你>\Downloads\Sec`，完成後目錄裡有 `.claude\skills\ctf-*`、`CLAUDE.md`、`cheatsheets\`、`templates\` 和各題型資料夾。
 - [ ] 在解題目錄啟動 Claude Code（`cd` 到該目錄再執行 `claude`），問它「有哪些 ctf skills」確認有載入。
-- [ ] 用無頭 IDA 的電腦：在解題目錄執行 `python sec-range-kit\rangekit\ctf\helpers\idalib_check.py`，最後出現 `PASS`。
+- [ ] 用無頭 IDA 的電腦：在解題目錄執行 `python sec-range-kit/rangekit/ctf/helpers/idalib_check.py`，最後出現 `PASS`。
 - [ ] 用 WSL2 解 pwn 題時，把題目檔複製到 Linux 家目錄再執行（`/mnt/c` 上的檔案權限和速度都不適合）。
 
 ### 分工
