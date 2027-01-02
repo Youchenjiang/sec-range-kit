@@ -18,7 +18,15 @@
    ```
 
 2. 開新的工作階段，第一次詢問時允許這個 MCP server。已經開著的工作階段讀不到新設定。
-3. 驗證：請 Claude「用 idalib 開這個執行檔的副本，列出函式並反編譯 main」。
+3. 驗證：在這個資料夾執行下面這行，最後出現 `PASS` 才算可用。它用和 Claude Code 相同的方式啟動 idalib，開一個執行檔副本並反編譯，不會動到題目檔案。
+
+   ```powershell
+   python sec-range-kit/rangekit/ctf/helpers/idalib_check.py
+   ```
+
+   kit 放在別處時，把 `sec-range-kit` 換成 `START.md` 最後寫的 kit 路徑。
+
+   再開新的工作階段，請 Claude「用 idalib 開這個執行檔的副本，列出函式並反編譯 main」，確認工作階段也讀得到。
 
 使用規則（參數名稱以你安裝的版本為準）：
 

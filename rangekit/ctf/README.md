@@ -8,6 +8,17 @@ Categories: Reverse, Web, Pwn, Crypto, Misc, Forensic, plus the OSINT tools that
 Work through [CHECKLIST.zh-TW.md](CHECKLIST.zh-TW.md) on every laptop (network adapter, accounts that
 must not need a phone, toolchain, snapshot, roles).
 
+Two checks for a Claude Code laptop, both run from the solving folder (standard library only, nothing is sent).
+If the kit is somewhere else (`-Kit`), use its path, which the end of `START.md` shows, in place of `sec-range-kit`:
+
+| Question | Command |
+|---|---|
+| Does headless IDA really open and decompile a binary? | `python sec-range-kit/rangekit/ctf/helpers/idalib_check.py` ([source](helpers/idalib_check.py)) |
+| What fills a session before its first answer, and what can be switched off? | `python sec-range-kit/rangekit/ctf/helpers/startup_cost.py` ([source](helpers/startup_cost.py)) |
+
+The second one reads the newest saved session of that folder and prints sizes and names only, so start a session
+there and get one answer first. Its split is an estimate, and it depends on an undocumented transcript format.
+
 ## Solving folder on the event laptop
 
 ```powershell
