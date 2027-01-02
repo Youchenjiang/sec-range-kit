@@ -3,10 +3,12 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -44,7 +46,8 @@ class StartupCostTests(unittest.TestCase):
 
     def transcript(self, records: list, name: str = "session.jsonl") -> Path:
         path = self.dir / name
-        path.write_text("".join(json.dumps(record) + "\n" for record in records) + "broken line\n", encoding="utf-8")
+        lines = [json.dumps(record) for record in records]
+        path.write_text("\n".join(["broken line", *lines, ""]), encoding="utf-8")
         return path
 
     def test_split_adds_up_to_the_first_answer(self) -> None:
@@ -61,30 +64,50 @@ class StartupCostTests(unittest.TestCase):
         self.assertEqual(len("mcp__ab-12__send") + 1 + len(CONNECTOR), start.servers["Mail"])
         self.assertEqual({"ctf-web", "docs:pdf"}, set(start.skills))
 
+    def save_session(self, name: str, records: list, stamp: int) -> None:
+        projects = self.dir / ".claude" / "projects" / re.sub("[^A-Za-z0-9]", "-", str(Path.cwd()))
+        projects.mkdir(parents=True, exist_ok=True)
+        path = self.transcript(records).replace(projects / f"{name}.jsonl")
+        os.utime(path, (stamp, stamp))
+
+    def run_main(self, *args: str) -> tuple[int, str]:
+        with mock.patch.object(Path, "home", return_value=self.dir), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(out):
+            return startup_cost.main(list(args)), out.getvalue()
+
     def test_output_has_sizes_but_no_message_text(self) -> None:
-        with contextlib.redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(0, startup_cost.main([str(self.transcript(RECORDS)), "--top", "1"]))
-        self.assertIn("400 tokens before the first answer", out.getvalue())
-        self.assertIn("(1 more)", out.getvalue())
-        self.assertNotIn(SECRET, out.getvalue())
+        self.save_session("aaaa", RECORDS, 1)
+        code, output = self.run_main("--top", "1")
+        self.assertEqual(0, code, output)
+        self.assertIn("aaaa: 400 tokens before the first answer", output)
+        self.assertIn("(1 more)", output)
+        self.assertNotIn(SECRET, output)
 
-    def test_unusable_transcripts_exit_1(self) -> None:
-        for name, records in {"no shape": RECORDS[1:], "no answer": RECORDS[:-2], "empty": []}.items():
-            with self.subTest(case=name), contextlib.redirect_stderr(io.StringIO()) as err:
-                self.assertEqual(1, startup_cost.main([str(self.transcript(records))]))
-                self.assertIn("cannot measure", err.getvalue())
+    def test_newest_usable_session_of_this_folder_is_used(self) -> None:
+        self.save_session("older", RECORDS, 1)
+        self.save_session("good", [{"type": "user", "cwd": str(Path.cwd())}, *RECORDS], 2)
+        self.save_session("elsewhere", [{"type": "user", "cwd": "/another/folder"}, *RECORDS], 3)
+        self.save_session("unanswered", RECORDS[:-2], 4)
+        self.assertIn("good: 400", self.run_main()[1])
+        self.assertIn("older: 400", self.run_main("--session", "old")[1])
 
-    def test_newest_transcript_of_a_folder(self) -> None:
-        work = Path("/work/ctf_2030")
-        with self.assertRaises(FileNotFoundError):
-            startup_cost.newest_transcript(work, home=self.dir)
-        name = "".join(c if c.isalnum() else "-" for c in str(work))
-        projects = self.dir / ".claude" / "projects" / name
-        projects.mkdir(parents=True)
-        for stamp, item in enumerate(("b.jsonl", "a.jsonl"), start=1):
-            (projects / item).write_text("", encoding="utf-8")
-            os.utime(projects / item, (stamp, stamp))
-        self.assertEqual("a.jsonl", startup_cost.newest_transcript(work, home=self.dir).name)
+    def test_unusable_sessions_exit_1(self) -> None:
+        code, output = self.run_main()
+        self.assertEqual(1, code)
+        self.assertIn("no saved session", output)
+        broken_shape = [{"type": "api-request-shape", "shape": ["new format"]}, *RECORDS[1:]]
+        for name, records in {"no shape": RECORDS[1:], "no answer": RECORDS[:-2], "new format": broken_shape}.items():
+            with self.subTest(case=name):
+                self.save_session("only", records, 1)
+                code, output = self.run_main()
+                self.assertEqual(1, code)
+                self.assertIn("cannot measure: newest session only", output)
+
+    def test_images_are_counted_but_not_sized(self) -> None:
+        image = {"type": "api-request-blob", "message": {"content": [{"type": "image", "source": "x" * 90000}]}}
+        plain = startup_cost.measure(self.transcript(RECORDS))
+        start = startup_cost.measure(self.transcript([image, *RECORDS]))
+        self.assertEqual((1, plain.total_chars), (start.media, start.total_chars))
 
 
 if __name__ == "__main__":
