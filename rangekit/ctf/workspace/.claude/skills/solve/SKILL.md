@@ -22,7 +22,7 @@ For each file: `file`, `strings -n 6 | head -50`, `xxd | head`; unpack archives 
 - ELF/PE/APK/.pyc/.jar to be understood, no remote -> `ctf-reverse`
 - numbers (n, e, c), a cipher script, ciphertext -> `ctf-crypto` (Sage: `.\sage.ps1 solve.sage`; Kali has fpylll, python-flint, sympy, gmpy2)
 - pcap, disk or memory image, logs, mail, images/audio with hidden data -> `ctf-forensics` (folder `forensic`; malicious samples or scripts: also `ctf-malware`)
-- a story with several questions, a whole evidence pack or a network of hosts -> `ctf-scenario` (folder `scenario`)
+- a story with several questions, a whole evidence pack or a network of hosts -> `ctf-scenario` (folder `scenario`; load this skill first, the scenario cheat sheet does not contain it)
 - encodings, jails, QR, odd formats -> `ctf-misc` (or `ctf-osint`, `ctf-ai-ml` when they fit)
 Read the category's `_cheatsheet.md` and `_*.py` template in the category folder.
 Reverse and pwn: use the headless `idalib` MCP as `CLAUDE.md` describes; do not ask the user to open IDA.

@@ -22,10 +22,10 @@
 
 使用規則（參數名稱以你安裝的版本為準）：
 
-- 開啟：`idb_open(input_path=<二進位檔副本的完整路徑>, preferred_session_id="<題名>")`；之後**每個工具都要帶** `database="<題名>"`；結束用 `idb_close(database=..., save=True)`。
+- 開啟：`idb_open(input_path=<二進位檔副本的完整路徑>, preferred_session_id="<類別>-<題名>")`；之後**每個工具都要帶** `database="<類別>-<題名>"`；結束用 `idb_close(database=..., save=True)`。
 - IDA 會把 `.i64` 寫在輸入檔旁邊，所以**開題目資料夾裡的副本**，不要開 `original\` 裡的檔案。
 - `decompile(addr="0x...")` 接受位址或既有的名稱；`start` 不一定存在，先用 `list_funcs` / `lookup_funcs`。`imports` 要帶 `count` 與 `offset`，`xrefs_to(addrs=...)`。
-- 每個資料庫是獨立的 worker 行程，數量有上限（實測 4 個）；用 `rev-<題名>` 這類名稱避免互撞。
+- 每個資料庫是獨立的 worker 行程，數量有上限（實測 4 個）；名稱要帶類別（例如 `reverse-<題名>`），避免不同類別的同名題目互撞。
 - 除錯工具預設不顯示，GUI 插件另外提供（`http://127.0.0.1:13337/mcp?ext=dbg`）。
 - IDA 是共用資源：多個代理人同時用時，先在 `BOARD.md` 寫明誰能開、最多幾個。
 

@@ -14,7 +14,7 @@
 1. 打 `/autopilot`，貼上題目清單和附件路徑。
 2. 它會排順序、更新 `BOARD.md`，把 pwn、reverse、web、forensic 題派給 `ctf-solver` 工人，最多同時 3 題。
 3. crypto 和 misc 題會寫成 `dispatch\` 裡的工作單，由你交給其他 AI；沒有其他 AI 時，就各開一個 `/solve`。
-4. scenario 題，以及需要用瀏覽器操作的 web 題，各開一個 `/solve`。工人沒有瀏覽器，也不能上網搜尋。
+4. scenario 題，以及需要用瀏覽器或 Burp 的 web 題，各開一個 `/solve`。工人沒有瀏覽器和 Burp，也不能上網搜尋。
 5. flag 一樣由你提交。
 
 **你要自己做的事**
