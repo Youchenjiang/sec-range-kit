@@ -34,14 +34,14 @@ TASKKILL = r"C:\Windows\System32\taskkill.exe"
 BACKGROUND = r"mozilla\.(org|com)|msft|microsoft|windowsupdate|openh264|gvt1|update\.googleapis"
 
 
-def open_arguments(args: argparse.Namespace, run_dir: str) -> str:
-    """The one argument string vmrun hands to PowerShell in the guest."""
+def open_arguments(args: argparse.Namespace, run_dir: str) -> list[str]:
+    """PowerShell's arguments in the guest, one per item: vmrun quotes each of them itself."""
     for value in (args.guest_script, args.guest_links, args.proxy_host, run_dir):
         if '"' in value or value.endswith("\\"):
             raise ValueError(f"unusable in a quoted argument: {value}")
-    return (f'-NoProfile -ExecutionPolicy Bypass -File "{args.guest_script}" -Id {args.id} '
-            f'-Links "{args.guest_links}" -ProxyHost "{args.proxy_host}" -ProxyPort {args.proxy_port} '
-            f'-OutDir "{run_dir}"')
+    return ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", args.guest_script, "-Id", args.id,
+            "-Links", args.guest_links, "-ProxyHost", args.proxy_host, "-ProxyPort", str(args.proxy_port),
+            "-OutDir", run_dir]
 
 
 def requests_in(har: Path) -> list[str]:
@@ -102,17 +102,31 @@ def collect(guest: Guest, guest_dir: str, downloads: str, out: Path, link_id: st
             print(f"unreadable HAR: {clean(error)}")
 
 
+def launch(guest: Guest, arguments: list[str], run_dir: str) -> None:
+    """Run open_link.ps1; on a failure, end what this run left in the guest."""
+    try:
+        guest.run(GUEST_PS, arguments)
+    except VMError:
+        # a vmrun timeout ends only vmrun, so the guest script could still open the link later
+        try:
+            killed, failed = guest.kill_matching(run_dir)
+            print(f"launch failed; ended guest processes {killed}, could not end {failed}")
+        except VMError as error:
+            print(f"launch failed and the guest could not be cleaned up, check the VM: {error}")
+        raise
+
+
 def open_mail(args: argparse.Namespace, guest: Guest, console: Console) -> Path:
-    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     out = resolve_cli_path(args.out) / f"ev{args.id}-{stamp}"
     # a folder of its own per run, so the guest never mixes two runs
     run_dir = f"{args.guest_dir}\\{stamp}"
     arguments = open_arguments(args, run_dir)
     out.mkdir(parents=True)
-    guest.run(TASKKILL, "/F /IM firefox.exe", check=False)
+    guest.run(TASKKILL, ["/F", "/IM", "firefox.exe"], check=False)
     started = datetime.datetime.now().astimezone().replace(microsecond=0)
     print(f"start {started.isoformat()}  evidence: {out}")
-    guest.run(GUEST_PS, arguments)
+    launch(guest, arguments, run_dir)
     first = min(18, args.wait)
     for suffix, pause in (("a", first), ("b", args.wait - first)):
         time.sleep(pause)

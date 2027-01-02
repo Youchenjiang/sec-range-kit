@@ -4,7 +4,12 @@ Open a suspicious link in a VM that has no internet of its own. The guest can re
 
 **Limits:** https tunnels are not opened, so a program in the guest could ask a shared server for a site you did not list, and `proxy.log` shows connections only (requests are in the HAR). The isolation check samples a few addresses and ports.
 
-**Status:** the proxy is tested on loopback only and the scripts are tested without a VM. `lock_host.ps1` and `verify_isolation.ps1` were generalised from a working VMware lab and have not been re-run on one since.
+**Status:** run on 2027-01-02 on a VMware Workstation host with a Windows 11 guest, with the dry run only (no real link):
+
+- `allow_proxy` on the host-only adapter: a listed host forwarded, others refused with `DENY`.
+- `lock_host.ps1`: rules added and removed. Older block rules for the same adapter stayed active, so what these rules block on their own is not proven.
+- `verify_isolation.ps1`: every line PASS, including the one-adapter check. No FAIL path was provoked, and the second LAN device did not answer ping from the host either.
+- `open_link.ps1 -Id dry`, `open_mail --id dry`, `console` (`shot`, and typing every key it knows).
 
 ## Before you start
 
@@ -51,10 +56,10 @@ python -m rangekit.vm.linklab.console --vmx <file.vmx> type "text"   # keystroke
 ```
 
 - `vmrun` takes the guest password on its command line, where other programs on the host can see it: use a throw-away lab password only.
-- `open_mail` first ends every `firefox.exe` in the guest.
+- `open_mail` first ends every `firefox.exe` in the guest, so run one at a time per VM.
+- If the start fails or times out, `open_mail` ends the guest processes of that run. If it cannot, it says so: check the VM before going on.
 - Its proxy listing hides Mozilla and Microsoft background hosts (`--hide ""` shows all); `proxy.log` itself stays complete.
-- `console` needs a US keyboard layout in the guest.
-- Both are tested with `vmrun` and `vmcli` faked only, not yet on a VM.
+- `console` needs a US keyboard layout in the guest. It types into whatever window has the focus: take a `shot` before and after.
 
 ## Rules while a page is open
 

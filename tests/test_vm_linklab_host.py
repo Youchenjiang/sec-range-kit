@@ -8,7 +8,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from rangekit.vm import vmrun_guest
 from rangekit.vm.linklab import console, open_mail
+from rangekit.vm.vmrun_guest import Guest
 
 # Built from pieces so that no literal cleartext URL sits in the source.
 HTTP = "http:" + "//"
@@ -44,10 +46,10 @@ class ConsoleTests(unittest.TestCase):
 
 class FakeGuest:
     def __init__(self) -> None:
-        self.runs: list[tuple[str, str]] = []
+        self.runs: list[tuple[str, list[str]]] = []
         self.gets: list[str] = []
 
-    def run(self, program: str, arguments: str = "", **_kwargs: object) -> None:
+    def run(self, program: str, arguments: list[str], **_kwargs: object) -> None:
         self.runs.append((program, arguments))
 
     def get(self, guest_path: str, host_path: str) -> None:
@@ -89,9 +91,12 @@ class OpenMailTests(unittest.TestCase):
         with mock.patch.object(open_mail.time, "sleep"), contextlib.redirect_stdout(out):
             folder = open_mail.open_mail(self.arguments(), guest, FakeConsole())
         self.assertEqual({"m03a.png", "m03b.png", "m03_1.har", "http.moz_log"}, {p.name for p in folder.iterdir()})
+        # one item per argument: vmrun quotes each, so one joined string reaches the program as one argument
+        self.assertEqual(["/F", "/IM", "firefox.exe"], guest.runs[0][1])
         opened = guest.runs[1][1]
-        self.assertIn('-Id 03 -Links "C:\\linklab\\links.txt" -ProxyHost "proxy.test"', opened)
-        self.assertRegex(opened, r'-OutDir "C:\\linklab\\\d{8}-\d{6}"$')
+        self.assertEqual(["-File", "C:\\linklab\\open_link.ps1", "-Id", "03", "-Links", "C:\\linklab\\links.txt",
+                          "-ProxyHost", "proxy.test"], opened[3:11])
+        self.assertRegex(opened[-1], r"^C:\\linklab\\\d{8}-\d{6}-\d{6}$")
         self.assertRegex(guest.gets[-1], r"\\ev03\\har\\x_Archive \[1\]\.har$")
         text = out.getvalue()
         self.assertIn("GET 200 hxxp://evil[.]test/a?", text)
@@ -99,6 +104,24 @@ class OpenMailTests(unittest.TestCase):
         self.assertIn("evil[.]test", text)
         self.assertNotIn("old", text.split("-- proxy")[1])
         self.assertNotIn(HTTP, text)
+
+    def test_a_failed_launch_ends_what_it_left_in_the_guest(self) -> None:
+        guest = mock.Mock()
+        guest.run.side_effect = vmrun_guest.VMError("timeout")
+        guest.kill_matching.return_value = ([7], [])
+        with contextlib.redirect_stdout(io.StringIO()), self.assertRaises(vmrun_guest.VMError):
+            open_mail.launch(guest, [], "C:\\linklab\\run")
+        guest.kill_matching.assert_called_once_with("C:\\linklab\\run")
+
+    def test_guest_run_keeps_each_argument_apart(self) -> None:
+        guest = Guest("lab.vmx", "someone", "x", "vmrun", 5)
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with mock.patch.object(vmrun_guest.subprocess, "run", return_value=done) as run:
+            guest.run("tool.exe", ["/F", "/IM", "a b.exe"])
+            guest.run("cmd.exe", "/c payload.cmd")
+        sent = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(["tool.exe", "/F", "/IM", "a b.exe"], sent[0][-4:])
+        self.assertEqual(["cmd.exe", "/c payload.cmd"], sent[1][-2:])
 
     def test_a_quote_cannot_reach_the_guest_command_line(self) -> None:
         args = self.arguments("--guest-links", 'x" -Id 99 "')
