@@ -141,8 +141,8 @@ if ($MultiAgent) {
     }
 }
 # Project-scoped MCP servers for Claude Code started in the workspace. Burp's server is
-# local and asks before every request; IDA's comes from the ida-pro-mcp Claude plugin
-# (see MCP_SETUP.zh-TW.md). An existing .mcp.json is left alone.
+# local and asks before every request; headless IDA (idalib) needs the path of your own IDA
+# install, so add it by hand (see MCP_SETUP.zh-TW.md). An existing .mcp.json is left alone.
 $mcpJson = Join-Path $Workspace '.mcp.json'
 if (-not (Test-Path $mcpJson)) {
     Invoke-Step ('write ' + $mcpJson) {

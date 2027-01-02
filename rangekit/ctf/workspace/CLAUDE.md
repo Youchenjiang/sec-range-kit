@@ -24,8 +24,14 @@ This file is refreshed by ctf_workspace.ps1; put local notes in `CLAUDE.local.md
   run them in Kali through `.\kali.ps1 <command>` from the challenge folder. It uses the Linux path of the current
   folder and activates `~/ctf-venv`. Do not call `wsl` or `ssh` directly.
 - pwn binaries: copy into the Kali home before running them (`/mnt/c` has no exec bits).
-- IDA Pro and Burp Suite are the copies installed on this Windows host. Use them through their MCP servers
-  (`ida-pro-mcp`, `burp`) when connected; never install Kali's copies.
+- IDA Pro and Burp Suite are the copies installed on this Windows host; never install Kali's copies.
+- IDA: for reverse and pwn, use the headless `idalib` MCP by default. It starts by itself: do not ask the user to open
+  IDA. Load its tools with ToolSearch (`idalib`), `idb_open` a copy in the challenge folder (never the file in
+  `original\`) with `preferred_session_id="<category>-<name>"`, pass the same value as `database` to every tool,
+  `idb_close` when done. At most 4 databases at once. A sub-agent uses it only when its brief says so.
+  Not connected: use the `ida-pro-mcp` window plugin if that one is connected; otherwise say so, point to
+  `MCP_SETUP.zh-TW.md`, and carry on with command-line tools.
+- Burp: through the `burp` MCP when a web challenge needs interception. The user has to open Burp first.
 - Ghidra, Wireshark, HxD, CyberChef are host GUI tools: ask the user to open them and paste results when needed.
 
 ## Rules
