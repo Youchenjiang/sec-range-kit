@@ -94,6 +94,8 @@ def end_tree(process: subprocess.Popen) -> None:
     if os.name == "nt":
         # full path: Windows would look in the current folder first, which may hold untrusted challenge files
         taskkill = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "taskkill.exe")
+        # false positive: no shell; only the Windows folder and the number of our own child process vary
+        # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args
         subprocess.run([taskkill, "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
     else:
         try:
@@ -110,8 +112,10 @@ class StdioServer:
         self.last_id = 0
         self.lines: queue.Queue[str | None] = queue.Queue()
         group = {} if os.name == "nt" else {"start_new_session": True}
-        # the command line is the operator's own, from the .mcp.json that Claude Code runs as well
         with log.open("wb") as err:
+            # false positive: no shell, and the command is the operator's own, from the .mcp.json that
+            # Claude Code runs as well
+            # nosemgrep: dangerous-subprocess-use-audit
             self.process = subprocess.Popen(entry.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err,
                                             text=True, encoding="utf-8", errors="replace", cwd=entry.cwd,
                                             env={**os.environ, **entry.env}, **group)
